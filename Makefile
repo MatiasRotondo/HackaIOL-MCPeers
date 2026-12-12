@@ -43,8 +43,8 @@ horario: ## Respeta o ignora el horario de mercado en las reglas (RESPETAR=si|no
 telegram: ## Vincula tu chat de Telegram para las aprobaciones (necesita TELEGRAM_BOT_TOKEN en .env)
 	set -a; [ -f .env ] && . ./.env; set +a; $(PY) -m mcpeers.gateway.cli telegram
 
-demo-aviso: ## Crea un aviso de demo con gráfico (USUARIO=<username>): llega a Telegram y a revisar_pendientes
-	$(PY) -m mcpeers.gateway.cli demo-aviso $(USUARIO)
+demo-aviso: ## Crea un aviso de demo con gráfico (USUARIO=alejo_villores por defecto): llega a Telegram y a revisar_pendientes
+	$(PY) -m mcpeers.gateway.cli demo-aviso $(or $(USUARIO),alejo_villores)
 
 usuarios: ## Lista los usuarios del Gateway y si tienen su cuenta de IOL conectada
 	$(PY) -m mcpeers.gateway.cli usuarios

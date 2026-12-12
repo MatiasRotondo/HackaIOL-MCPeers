@@ -246,7 +246,8 @@ Para verlo sin esperar al mercado: `uv run python -m pytest tests/test_graficos.
 **Simular un aviso para la demo:**
 
 ```bash
-make demo-aviso USUARIO=ana   # un aviso de ejemplo con gráfico, para esa persona
+make demo-aviso                      # un aviso de ejemplo con gráfico para alejo_villores
+make demo-aviso USUARIO=ana          # o para otra persona
 ```
 
 Con Telegram configurado llega al chat como imagen. En Claude Desktop, pedile al asistente *"¿tengo algo pendiente?"* (`revisar_pendientes`) y aparece la tarjeta con el gráfico; se muestra una sola vez, así que hay que volver a correr el comando para repetirla. Los datos son **ILUSTRATIVOS** (una serie de SPY inventada) y el aviso lo ve solo el usuario indicado.
