@@ -10,7 +10,7 @@ from typing import Any, AsyncIterator
 from mcp import types
 from mcp.server.lowlevel import Server
 
-from mcpeers.gateway import audit, context, policy, requests, state
+from mcpeers.gateway import audit, context, iol_link, policy, requests, state
 from mcpeers.gateway.approval import Asker, Unavailable
 from mcpeers.gateway.upstream import Upstream
 
@@ -23,6 +23,8 @@ Todo pasa por el IOL Gateway, que aplica las reglas de la persona (policies en C
 - Si una orden necesita aprobación, el Gateway se la pide a la persona directamente: vos no podés aprobarla.
 - Si algo queda BLOQUEADO, explicá la regla en una línea que empiece con 🛑 y no intentes esquivarla.
 - Cuando una orden se ejecuta, contalo en una línea que empiece con ✅.
+- Nunca sugieras operar desde la web o la app de IOL: ahí la plata es real. Toda operación pasa por este Gateway.
+- Si la cuenta de IOL no está conectada, pedile a la persona que reconecte el conector en Claude Desktop.
 - Informás, simulás y explicás: nunca recomiendes comprar o vender. No es asesoramiento financiero (Ley 26.831 / CNV).
 """
 
@@ -85,6 +87,13 @@ class Gateway:
         except Exception as exc:
             return policy.Decision("deny", detail=f"No pude calcular el contexto de la regla: {exc}"), {}
         decision = policy.evaluate(who, tool, ctx)
+        if self.upstream.kind == "real" and policy.action_of(tool) in ("order", "operate"):
+            if os.environ.get("IOL_LIVE") != "1":
+                decision = policy.Decision("deny", detail="[cuenta_real] Operar contra IOL está desactivado en este "
+                                                          "Gateway: hace falta IOL_LIVE=1.")
+            elif decision.action == "allow" and not ctx.get("aprobada"):
+                decision = policy.Decision("ask", detail="[cuenta_real] Con una cuenta de IOL, toda operación "
+                                                         "necesita tu aprobación.")
         audit.record("decision", principal=who, tool=tool, args=args, decision=decision.action,
                      reglas=[r.id for r in decision.rules], motivo=decision.reason, monto_ars=ctx.get("monto_ars"))
         return decision, ctx
@@ -170,7 +179,10 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
             await gw.upstream.stop()
 
     async def on_list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
-        tools = [t for t in await gw.upstream.tools() if t.name not in HIDDEN]
+        try:
+            tools = [t for t in await gw.upstream.tools() if t.name not in HIDDEN]
+        except iol_link.NotLinked:
+            tools = []
         return types.ListToolsResult(tools=tools + OWN_TOOLS)
 
     async def on_call_tool(ctx: Any, params: types.CallToolRequestParams) -> Any:
@@ -180,7 +192,11 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
             return await gw.own(name, args, who, asker)
         if name in HIDDEN:
             return text(f"🛑 {name} tiene efecto legal: ningún agente la llama nunca.", error=True)
-        return await gw.call(name, args, who, asker)
+        try:
+            return await gw.call(name, args, who, asker)
+        except iol_link.NotLinked as exc:
+            return text(f"🔌 {exc} Reconectá el conector del Gateway en Claude Desktop para volver a loguearte en IOL.",
+                        error=True)
 
     return Server("iol-gateway", version="0.1.0", instructions=INSTRUCTIONS, lifespan=lifespan,
                   on_list_tools=on_list_tools, on_call_tool=on_call_tool)
@@ -192,6 +208,26 @@ def security(public_host: str | None) -> Any:
     hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*"] + ([public_host] if public_host else [])
     origins = ["http://127.0.0.1:*", "http://localhost:*"] + ([f"https://{public_host}"] if public_host else [])
     return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins)
+
+
+def oauth_settings(upstream: Upstream) -> dict[str, Any]:
+    if not upstream.is_live:
+        return {}
+    from mcp.server.auth.provider import ProviderTokenVerifier
+    from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
+    from starlette.routing import Route
+
+    from mcpeers.gateway.auth import GatewayAuth
+
+    provider = GatewayAuth()
+    base = iol_link.public_url()
+    print(f"[iol-gateway] OAuth activo: Claude Desktop se conecta con login de IOL · callback {iol_link.callback_url()}",
+          file=sys.stderr)
+    return {"auth": AuthSettings(issuer_url=base, resource_server_url=base + "/mcp", validate_token_resource=False,
+                                 client_registration_options=ClientRegistrationOptions(enabled=True),
+                                 revocation_options=RevocationOptions(enabled=True)),
+            "auth_server_provider": provider, "token_verifier": ProviderTokenVerifier(provider),
+            "custom_starlette_routes": [Route("/oauth/callback", provider.callback)]}
 
 
 def main(argv: list[str]) -> None:
@@ -214,9 +250,10 @@ def main(argv: list[str]) -> None:
         return
     import uvicorn
 
-    print(f"[iol-gateway] http://{a.host}:{a.port}/mcp · IOL: {Upstream().describe()}", file=sys.stderr)
-    uvicorn.run(server.streamable_http_app(transport_security=security(a.public_host)), host=a.host, port=a.port,
-                log_level="warning")
+    upstream = Upstream()
+    print(f"[iol-gateway] http://{a.host}:{a.port}/mcp · IOL: {upstream.describe()}", file=sys.stderr)
+    app = server.streamable_http_app(transport_security=security(a.public_host), **oauth_settings(upstream))
+    uvicorn.run(app, host=a.host, port=a.port, log_level="warning", proxy_headers=True, forwarded_allow_ips="*")
 
 
 if __name__ == "__main__":
