@@ -627,7 +627,8 @@ def oauth_settings(upstream: Upstream) -> dict[str, Any]:
             "auth_server_provider": provider, "token_verifier": AgentAwareVerifier(provider),
             "custom_starlette_routes": [Route("/oauth/callback", provider.callback),
                                         Route("/oauth/usuario", provider.username, methods=["GET", "POST"]),
-                                        Route(web.STYLES_PATH, web.stylesheet)]}
+                                        Route(web.STYLES_PATH, web.stylesheet),
+                                        Route(web.LOGO_PATH, web.logo)]}
 
 
 def traced(app: Any) -> Any:

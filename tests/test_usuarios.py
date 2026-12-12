@@ -148,7 +148,7 @@ class TestUsernamePage(unittest.TestCase):
         state.write(auth.PENDING, {"f1": {"client_id": "c", "params": {}, "created": time.time()}})
         self.http = TestClient(Starlette(routes=[
             Route("/oauth/usuario", auth.GatewayAuth().username, methods=["GET", "POST"]),
-            Route(web.STYLES_PATH, web.stylesheet)]), follow_redirects=False)
+            Route(web.STYLES_PATH, web.stylesheet), Route(web.LOGO_PATH, web.logo)]), follow_redirects=False)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -174,6 +174,12 @@ class TestUsernamePage(unittest.TestCase):
         css = self.http.get(web.STYLES_PATH)
         self.assertEqual(css.headers["content-type"].split(";")[0], "text/css")
         self.assertIn("#6439ff", css.text)
+
+    def test_logo_is_served_from_the_gateway(self) -> None:
+        self.assertIn(f'src="{web.LOGO_PATH}"', self.http.get("/oauth/usuario?flow=f1").text)
+        logo = self.http.get(web.LOGO_PATH)
+        self.assertEqual(logo.headers["content-type"].split(";")[0], "image/svg+xml")
+        self.assertIn(b"<svg", logo.content)
 
     def test_user_input_is_escaped(self) -> None:
         r = self.http.post("/oauth/usuario", data={"flow": "f1", "username": '"><script>alert(1)</script>'})

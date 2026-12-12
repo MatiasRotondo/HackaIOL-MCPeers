@@ -9,6 +9,7 @@ from starlette.responses import HTMLResponse, Response
 
 FOLDER = Path(__file__).resolve().parent
 STYLES_PATH = "/oauth/estilos.css"
+LOGO_PATH = "/oauth/logo-iol.svg"
 
 
 def _template(name: str) -> Template:
@@ -16,7 +17,8 @@ def _template(name: str) -> Template:
 
 
 def page(title: str, content: str, status: int = 200) -> HTMLResponse:
-    body = _template("layout.html").substitute(titulo=html.escape(title), estilos=STYLES_PATH, contenido=content)
+    body = _template("layout.html").substitute(titulo=html.escape(title), estilos=STYLES_PATH, logo=LOGO_PATH,
+                                                     contenido=content)
     return HTMLResponse(body, status_code=status)
 
 
@@ -35,3 +37,8 @@ def username_form(flow: str, error: str = "", username: str = "", status: int = 
 async def stylesheet(request: Request) -> Response:
     return Response((FOLDER / "estilos.css").read_text(encoding="utf-8"), media_type="text/css",
                     headers={"Cache-Control": "public, max-age=3600"})
+
+
+async def logo(request: Request) -> Response:
+    return Response((FOLDER / "logo-iol.svg").read_bytes(), media_type="image/svg+xml",
+                    headers={"Cache-Control": "public, max-age=86400", "Content-Security-Policy": "script-src 'none'"})

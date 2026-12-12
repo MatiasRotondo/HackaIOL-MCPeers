@@ -38,8 +38,15 @@ body {
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.02), 0 12px 32px rgba(0, 0, 0, 0.04);
 }
 
+.logo {
+  display: block;
+  width: 160px;
+  height: auto;
+  margin: 0 0 24px;
+}
+
 .marca {
-  margin: 0 0 20px;
+  margin: 0 0 12px;
   font-family: "Barlow", ui-sans-serif, system-ui, sans-serif;
   font-size: 14px;
   font-weight: 600;
