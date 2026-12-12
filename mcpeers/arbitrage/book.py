@@ -24,6 +24,14 @@ def _parse_levels(raw: Any, *, descending: bool) -> tuple[BookLevel, ...]:
     return tuple(levels)
 
 
+def _lot_size(payload: dict[str, Any]) -> int:
+    try:
+        lot = int(payload.get("lot_size") or 1)
+    except (TypeError, ValueError):
+        return 1
+    return lot if lot > 0 else 1
+
+
 def parse_depth(symbol: str, payload: Any) -> OrderBook | None:
     if not isinstance(payload, dict):
         return None
@@ -31,7 +39,7 @@ def parse_depth(symbol: str, payload: Any) -> OrderBook | None:
     asks = _parse_levels(payload.get("asks") or payload.get("puntasVenta"), descending=False)
     if not bids or not asks:
         return None
-    return OrderBook(symbol=symbol.upper(), bids=bids, asks=asks, source="depth")
+    return OrderBook(symbol=symbol.upper(), bids=bids, asks=asks, source="depth", lot_size=_lot_size(payload))
 
 
 def parse_quote(symbol: str, payload: Any, fallback_qty: float = 100.0) -> OrderBook | None:
@@ -50,6 +58,7 @@ def parse_quote(symbol: str, payload: Any, fallback_qty: float = 100.0) -> Order
         bids=(BookLevel(price=b, quantity=fallback_qty),),
         asks=(BookLevel(price=a, quantity=fallback_qty),),
         source="quote",
+        lot_size=_lot_size(payload),
     )
 
 

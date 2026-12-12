@@ -33,6 +33,7 @@ class OrderBook:
     bids: tuple[BookLevel, ...]
     asks: tuple[BookLevel, ...]
     source: Literal["depth", "quote"]
+    lot_size: int = 1
 
     @property
     def best_bid(self) -> float | None:
@@ -41,6 +42,14 @@ class OrderBook:
     @property
     def best_ask(self) -> float | None:
         return self.asks[0].price if self.asks else None
+
+    @property
+    def unit_bid(self) -> float | None:
+        return self.best_bid / self.lot_size if self.best_bid else None
+
+    @property
+    def unit_ask(self) -> float | None:
+        return self.best_ask / self.lot_size if self.best_ask else None
 
 
 @dataclass(frozen=True)

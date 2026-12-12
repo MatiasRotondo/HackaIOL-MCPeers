@@ -6,7 +6,7 @@ from mcpeers.arbitrage.book import fetch_book
 from mcpeers.arbitrage.models import AssetPair
 from mcpeers.arbitrage.relval import compute_deviations
 from mcpeers.arbitrage.scanner import AccountState, fetch_account_state, scan_snapshots
-from mcpeers.iol.api import IOLApi, IOLApiError
+from mcpeers.iol.api import IOLApi, IOLApiError, estimate_totals
 
 
 @dataclass(frozen=True)
@@ -43,8 +43,8 @@ async def diagnose_simulator(api: IOLApi, pairs: tuple[AssetPair, ...]) -> Simul
                 settlement_term=snap.pair.settlement_term,
             )
             est = await api.estimate_order(body)
-            gross = float(est.get("gross_amount") or (price * snap.pair.min_lot))
-            fees = float(est.get("total_fees") or 0.0)
+            totals = estimate_totals(est, "buy")
+            gross, fees = totals["gross_amount"], totals["total_fees"]
             if gross > 0:
                 fee_bps[sym] = round((fees / gross) * 10_000.0, 2)
         except IOLApiError:

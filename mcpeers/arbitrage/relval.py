@@ -99,7 +99,8 @@ async def find_relval_opportunities(
         if not reason:
             continue
 
-        expected_profit = leg_sell.expected_net - (avg_price * sell_qty)
+        cost_basis = avg_price * sell_qty / dev.snapshot.ars_book.lot_size
+        expected_profit = leg_sell.expected_net - cost_basis
         opportunities.append(
             ArbOpportunity(
                 mode="relval_ars",
@@ -110,7 +111,7 @@ async def find_relval_opportunities(
                 gross_spread_bps=round(pnl_bps, 2),
                 net_spread_bps=round(net_pnl_bps, 2),
                 expected_profit_ars=round(expected_profit, 2),
-                capital_ars=round(avg_price * sell_qty, 2),
+                capital_ars=round(cost_basis, 2),
                 legs=(leg_sell,),
                 reason=reason,
             )
@@ -141,7 +142,7 @@ async def find_relval_opportunities(
 
     max_qty = min(
         max_depth_quantity(cheapest.snapshot.ars_book.asks),
-        budget_ars / (cheapest.snapshot.ars_book.best_ask * 1.015),
+        budget_ars / (cheapest.snapshot.ars_book.unit_ask * 1.015),
     )
     qty = _round_lot(max_qty, cheap_pair.min_lot)
     if qty <= 0:

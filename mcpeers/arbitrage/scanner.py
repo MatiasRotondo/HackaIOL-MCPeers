@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import anyio
@@ -16,7 +16,7 @@ from mcpeers.arbitrage.models import (
     OrderLeg,
     PairSnapshot,
 )
-from mcpeers.iol.api import IOLApi, IOLApiError
+from mcpeers.iol.api import IOLApi, IOLApiError, cash_available, estimate_totals
 
 log = logging.getLogger("mcpeers.arbitrage.scanner")
 
@@ -27,14 +27,6 @@ class AccountState:
     cash_usd: float
     holdings: dict[str, float]
     average_prices: dict[str, float]
-
-
-def _extract_available(payload: Any) -> float:
-    if not isinstance(payload, dict):
-        return 0.0
-    if "available" in payload and payload["available"] is not None:
-        return float(payload["available"])
-    return 0.0
 
 
 def _extract_positions(payload: Any) -> tuple[dict[str, float], dict[str, float]]:
@@ -60,24 +52,17 @@ async def fetch_account_state(api: IOLApi) -> AccountState:
     async def load_ar() -> None:
         results["ar"] = await api.balances("AR")
 
-    async def load_us() -> None:
-        try:
-            results["us"] = await api.balances("US")
-        except IOLApiError:
-            results["us"] = {"available": 0.0}
-
     async def load_pos() -> None:
         results["pos"] = await api.positions("AR")
 
     async with anyio.create_task_group() as tg:
         tg.start_soon(load_ar)
-        tg.start_soon(load_us)
         tg.start_soon(load_pos)
 
     holdings, avg_prices = _extract_positions(results.get("pos"))
     return AccountState(
-        cash_ars=_extract_available(results.get("ar")),
-        cash_usd=_extract_available(results.get("us")),
+        cash_ars=cash_available(results.get("ar"), "ARS"),
+        cash_usd=cash_available(results.get("ar"), "USD"),
         holdings=holdings,
         average_prices=avg_prices,
     )
@@ -113,9 +98,10 @@ async def scan_snapshots(api: IOLApi, pairs: tuple[AssetPair, ...], *, fallback_
             continue
         buy_usd_fx = ars_book.best_ask / usd_book.best_bid
         sell_usd_fx = ars_book.best_bid / usd_book.best_ask
+        lot = max(pair.min_lot, ars_book.lot_size, usd_book.lot_size)
         snapshots.append(
             PairSnapshot(
-                pair=pair,
+                pair=pair if lot == pair.min_lot else replace(pair, min_lot=lot),
                 ars_book=ars_book,
                 usd_book=usd_book,
                 buy_usd_fx=buy_usd_fx,
@@ -133,7 +119,8 @@ def _round_lot(quantity: float, min_lot: int) -> int:
 
 def _limit_price(worst_price: float, side: str, max_slippage_bps: float) -> float:
     factor = 1.0 + max_slippage_bps / 10_000.0 if side == "buy" else 1.0 - max_slippage_bps / 10_000.0
-    return round(worst_price * factor, 4)
+    cents = round(worst_price * factor * 100, 6)
+    return (math.floor(cents) if side == "buy" else math.ceil(cents)) / 100
 
 
 async def _estimate_leg(api: IOLApi, leg: OrderLeg) -> tuple[OrderLeg, dict[str, Any]]:
@@ -146,6 +133,7 @@ async def _estimate_leg(api: IOLApi, leg: OrderLeg) -> tuple[OrderLeg, dict[str,
         settlement_term=leg.settlement_term,
     )
     est = await api.estimate_order(body)
+    totals = estimate_totals(est, leg.side)
     updated = OrderLeg(
         symbol=leg.symbol,
         side=leg.side,
@@ -154,8 +142,8 @@ async def _estimate_leg(api: IOLApi, leg: OrderLeg) -> tuple[OrderLeg, dict[str,
         currency=leg.currency,
         market_id=leg.market_id,
         settlement_term=leg.settlement_term,
-        expected_fees=float(est.get("total_fees") or 0.0),
-        expected_net=float(est.get("net_amount") or 0.0),
+        expected_fees=totals["total_fees"],
+        expected_net=totals["net_amount"],
     )
     return updated, est
 
@@ -178,7 +166,7 @@ async def _build_cycle_4leg(
     max_buy_qty = min(
         max_depth_quantity(buy_snap.ars_book.asks),
         max_depth_quantity(buy_snap.usd_book.bids),
-        budget_ars / (buy_snap.ars_book.best_ask * 1.015),
+        budget_ars / (buy_snap.ars_book.unit_ask * 1.015),
     )
     q_buy_max = _round_lot(max_buy_qty, buy_pair.min_lot)
     if q_buy_max <= 0:
@@ -230,7 +218,7 @@ async def _build_cycle_4leg(
         max_sell_qty = min(
             max_depth_quantity(sell_snap.usd_book.asks),
             max_depth_quantity(sell_snap.ars_book.bids),
-            usd_available / (sell_snap.usd_book.best_ask * 1.005),
+            usd_available / (sell_snap.usd_book.unit_ask * 1.005),
         )
         q_sell = _round_lot(max_sell_qty, sell_pair.min_lot)
         while q_sell > 0:
@@ -306,7 +294,7 @@ async def _build_cycle_4leg_usd(
     max_sell_qty = min(
         max_depth_quantity(sell_snap.usd_book.asks),
         max_depth_quantity(sell_snap.ars_book.bids),
-        budget_usd / (sell_snap.usd_book.best_ask * 1.015),
+        budget_usd / (sell_snap.usd_book.unit_ask * 1.015),
     )
     q_sell_max = _round_lot(max_sell_qty, sell_pair.min_lot)
     if q_sell_max <= 0:
@@ -357,7 +345,7 @@ async def _build_cycle_4leg_usd(
         max_buy_qty = min(
             max_depth_quantity(buy_snap.ars_book.asks),
             max_depth_quantity(buy_snap.usd_book.bids),
-            ars_proceeds / (buy_snap.ars_book.best_ask * 1.005),
+            ars_proceeds / (buy_snap.ars_book.unit_ask * 1.005),
         )
         q_buy = _round_lot(max_buy_qty, buy_pair.min_lot)
         while q_buy > 0:
@@ -440,7 +428,7 @@ async def _build_inventory_2leg(
             held_buy_usd,
             max_depth_quantity(buy_snap.ars_book.asks),
             max_depth_quantity(buy_snap.usd_book.bids),
-            budget_ars / (buy_snap.ars_book.best_ask * 1.015),
+            budget_ars / (buy_snap.ars_book.unit_ask * 1.015),
         )
         qty = _round_lot(max_qty, buy_pair.min_lot)
         if qty > 0:
@@ -496,7 +484,7 @@ async def _build_inventory_2leg(
             held_sell_ars,
             max_depth_quantity(sell_snap.usd_book.asks),
             max_depth_quantity(sell_snap.ars_book.bids),
-            max_usd_budget / (sell_snap.usd_book.best_ask * 1.015),
+            max_usd_budget / (sell_snap.usd_book.unit_ask * 1.015),
         )
         qty = _round_lot(max_qty, sell_pair.min_lot)
         if qty > 0:

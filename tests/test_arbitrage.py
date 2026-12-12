@@ -98,7 +98,7 @@ class TestArbitrageEndToEnd(unittest.TestCase):
         async def scenario() -> None:
             account = market.Account(
                 cash={"ARS": 500_000.0, "USD": 0.0},
-                holdings={"AL30D": {"cantidad": 5, "ppc": 66.0}},
+                holdings={"AL30D": {"cantidad": 500, "ppc": 66.0}},
                 fungible=False,
                 commission_rate=0.001,
                 market_fee_rate=0.0005,
@@ -114,8 +114,8 @@ class TestArbitrageEndToEnd(unittest.TestCase):
             assert summary.report is not None
             self.assertTrue(summary.report.success)
             self.assertGreater(account.cash["USD"], 0.0)
-            self.assertEqual(account.holdings.get("AL30", {}).get("cantidad"), 2)
-            self.assertEqual(account.holdings.get("AL30D", {}).get("cantidad"), 3)
+            self.assertEqual(account.holdings.get("AL30", {}).get("cantidad"), 200)
+            self.assertEqual(account.holdings.get("AL30D", {}).get("cantidad"), 300)
 
         anyio.run(scenario)
 
