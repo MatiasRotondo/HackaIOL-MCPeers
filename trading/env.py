@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-STATE = ROOT / "state" / "trading"
+STATE = Path(os.environ.get("TRADING_STATE") or ROOT / "state" / "trading")
 
 
 def load_env() -> None:

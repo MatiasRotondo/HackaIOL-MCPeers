@@ -115,6 +115,9 @@ class Engine:
         except IOLApiError as exc:
             print(f"   ✗ compra {qty} {symbol}: {exc.message}")
             return 0.0
+        if r.get("dry_run"):
+            print(f"   ◌ compra simulada {qty} {symbol} @ {price} ({reason})")
+            return 0.0
         op = await self.b.wait_order(str(r.get("order_id")), timeout=6)
         status = (op or {}).get("status")
         if status != "completed":
@@ -140,6 +143,9 @@ class Engine:
             r = await retry(lambda: self.b.order(symbol, "sell", qty, price, reason=reason))
         except IOLApiError as exc:
             print(f"   ✗ venta {qty} {symbol}: {exc.message}")
+            return 0.0
+        if r.get("dry_run"):
+            print(f"   ◌ venta simulada {qty} {symbol} @ {price} ({reason})")
             return 0.0
         op = await self.b.wait_order(str(r.get("order_id")), timeout=6)
         if (op or {}).get("status") != "completed":

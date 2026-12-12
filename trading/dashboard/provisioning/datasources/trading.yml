@@ -5,4 +5,4 @@ datasources:
     type: frser-sqlite-datasource
     isDefault: true
     jsonData:
-      path: /data/trading.db
+      path: /trading/dash/trading.db

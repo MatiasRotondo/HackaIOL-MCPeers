@@ -569,6 +569,25 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
     return server
 
 
+def keep_extensions() -> None:
+    from mcp_types import methods
+
+    original = methods.serialize_server_result
+
+    def serialize(method: str, version: str, result: dict[str, Any]) -> dict[str, Any]:
+        out = original(method, version, result)
+        extensions = (result.get("capabilities") or {}).get("extensions") if method == "initialize" else None
+        if extensions:
+            out["capabilities"] = {**out.get("capabilities", {}), "extensions": extensions,
+                                   "experimental": {**(out["capabilities"].get("experimental") or {}), **extensions}}
+        return out
+
+    methods.serialize_server_result = serialize
+
+
+keep_extensions()
+
+
 def security(public_host: str | None) -> Any:
     from mcp.server.transport_security import TransportSecuritySettings
 
@@ -611,6 +630,38 @@ def oauth_settings(upstream: Upstream) -> dict[str, Any]:
                                         Route(web.STYLES_PATH, web.stylesheet)]}
 
 
+def traced(app: Any) -> Any:
+    async def wrapper(scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http" or scope.get("method") != "POST":
+            return await app(scope, receive, send)
+        chunks, more = [], True
+        while more:
+            message = await receive()
+            chunks.append(message.get("body", b""))
+            more = message.get("more_body", False)
+        body = b"".join(chunks)
+        try:
+            msg = json.loads(body)
+            for m in msg if isinstance(msg, list) else [msg]:
+                p = m.get("params") or {}
+                extra = p.get("name") or p.get("uri") or p.get("protocolVersion") or ""
+                caps = list(((p.get("capabilities") or {}).get("extensions") or {})) if m.get("method") == "initialize" else ""
+                print(f"[trace] {m.get('method')} {extra} {caps}".rstrip(), file=sys.stderr, flush=True)
+        except Exception:
+            pass
+        sent = False
+
+        async def replay() -> Any:
+            nonlocal sent
+            if sent:
+                return await receive()
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        await app(scope, replay, send)
+    return wrapper
+
+
 def main(argv: list[str]) -> None:
     ap = argparse.ArgumentParser(prog="iol-gateway")
     ap.add_argument("--stdio", action="store_true")
@@ -634,6 +685,8 @@ def main(argv: list[str]) -> None:
     upstream = Upstream()
     print(f"[iol-gateway] http://{a.host}:{a.port}/mcp · IOL: {upstream.describe()}", file=sys.stderr)
     app = server.streamable_http_app(transport_security=security(a.public_host), **oauth_settings(upstream))
+    if os.environ.get("GATEWAY_TRACE", "1") == "1":
+        app = traced(app)
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning", proxy_headers=True, forwarded_allow_ips="*")
 
 

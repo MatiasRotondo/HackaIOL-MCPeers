@@ -18,7 +18,7 @@ services:
       GF_RENDERING_CALLBACK_URL: http://grafana:3000/
     volumes:
       - ./provisioning:/etc/grafana/provisioning:ro
-      - ../../state/trading/dash:/data
+      - ../../state/trading:/trading:ro
   renderer:
     image: grafana/grafana-image-renderer:latest
     container_name: trading-grafana-renderer

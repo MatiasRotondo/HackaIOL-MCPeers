@@ -134,6 +134,7 @@ Aparte del Gateway, [`trading/`](trading/) tiene el bot que operó en la compete
 
 - **Estrategia** ([`trading/aggressive.py`](trading/aggressive.py)): cada activo tiene un precio habitual, que es un promedio exponencial de los últimos minutos con vida media de 15 min. Cuando el precio de venta cae 0,6 % por debajo, el bot compra en lotes de 1 M ARS o 800 USD, con hasta 10 posiciones en pesos y 6 en dólares. Enseguida deja una venta pasiva 1,15 % arriba, que cubre el 1 % de comisiones de ida y vuelta. A las 16:56 vende las posiciones en dólares y a las 16:58 cancela las órdenes pendientes.
 - **Habilitación:** opera solo con `IOL_LIVE=1` y `TRADING_AUTONOMOUS=1` en `.env` (decisión 24). Sin esas dos variables, `Broker.order` falla.
+- **Simulación:** con `TRADING_DRY_RUN=1` corre igual, pero no manda ni cancela órdenes: solo registra lo que haría. Es el modo por defecto en el deploy. `TRADING_CYCLE_S` cambia cada cuántos segundos lee precios (por defecto, 6).
 
 ```bash
 .venv/bin/python -u -m trading.aggressive >> state/trading/aggressive.stdout 2>&1
@@ -152,6 +153,8 @@ Se abre en <http://localhost:3000>, sin login. Muestra:
 - qué está haciendo el bot;
 - las posiciones abiertas con su resultado por realizar;
 - un radar con la distancia de cada precio a su precio habitual.
+
+**En AWS**, el bot, el exportador y Grafana se deployan con el resto del sistema, con el perfil `trading` de `deploy/docker-compose.yml` (ver [`docs/deploy.md`](docs/deploy.md#bot-de-trading-y-dashboard-opcional)).
 
 El JSON del dashboard se regenera con `.venv/bin/python -m trading.dashboard.build_dashboard`. Para comprobar que anda, `curl -s localhost:3000/api/datasources/uid/trading/health` tiene que responder `"status":"OK"`.
 
