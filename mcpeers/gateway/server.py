@@ -394,8 +394,10 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
 
     @asynccontextmanager
     async def lifespan(_server: Any) -> AsyncGenerator[dict[str, Any]]:
-        await gw.upstream.start()
         async with anyio.create_task_group() as tg:
+            tg.start_soon(gw.upstream.run)
+            await anyio.sleep(0)
+            await gw.upstream.start()
             tg.start_soon(notify.poll, settle_from_channel)
             try:
                 yield {"gateway": gw}

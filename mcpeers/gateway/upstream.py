@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-from contextlib import AsyncExitStack
 from typing import Any, AsyncGenerator
 
 import anyio
@@ -31,8 +30,13 @@ class Upstream:
         self.target = declared(target or os.environ.get("IOL_TARGET"))
         self.kind = "mock" if self.target in ("mock", "mock-http") else resolve(self.target, "mcp").kind
         self.client: Client | None = None
-        self.stack = AsyncExitStack()
+        self.error: Exception | None = None
         self.lock = anyio.Lock()
+        self._need = anyio.Event()
+        self._ready = anyio.Event()
+        self._drop = anyio.Event()
+        self._closed = anyio.Event()
+        self._running = False
 
     @property
     def is_live(self) -> bool:
@@ -43,37 +47,68 @@ class Upstream:
             return "mock (en proceso)"
         return f"{self.kind} ({resolve(self.target, 'mcp').url})"
 
+    def _session(self) -> Client:
+        if self.target == "mock":
+            from mcpeers.mock.server import build
+
+            return Client(build(), client_info=INFO)
+        if not self.is_live:
+            return Client(resolve(self.target, "mcp").url, client_info=INFO)
+        http = create_mcp_http_client(auth=IOLBearer())
+        return Client(streamable_http_client(resolve(self.target, "mcp").url, http_client=http), client_info=INFO)
+
+    async def run(self) -> None:
+        self._running = True
+        try:
+            while True:
+                await self._need.wait()
+                self._need = anyio.Event()
+                try:
+                    async with self._session() as client:
+                        self.client = client
+                        self._ready.set()
+                        await self._drop.wait()
+                except Exception as exc:
+                    self.error = exc
+                self.client = None
+                self._drop = anyio.Event()
+                self._ready.set()
+                self._closed.set()
+        finally:
+            self._running = False
+            self.client = None
+
     async def start(self) -> None:
         if not self.is_live:
             await self._connect()
 
     async def stop(self) -> None:
-        await self.stack.aclose()
-        self.client = None
+        self._drop.set()
 
     async def _connect(self) -> Client:
         async with self.lock:
             if self.client is not None:
                 return self.client
-            if self.target == "mock":
-                from mcpeers.mock.server import build
-
-                session = Client(build(), client_info=INFO)
-            elif not self.is_live:
-                session = Client(resolve(self.target, "mcp").url, client_info=INFO)
-            else:
-                if not iol_link.linked():
-                    raise iol_link.NotLinked("La cuenta de IOL todavía no está conectada al Gateway.")
-                http = create_mcp_http_client(auth=IOLBearer())
-                session = Client(streamable_http_client(resolve(self.target, "mcp").url, http_client=http),
-                                 client_info=INFO)
-            self.client = await self.stack.enter_async_context(session)
+            if not self._running:
+                raise RuntimeError("La conexión con IOL no está iniciada.")
+            if self.is_live and not iol_link.linked():
+                raise iol_link.NotLinked("La cuenta de IOL todavía no está conectada al Gateway.")
+            self.error = None
+            self._ready = anyio.Event()
+            self._need.set()
+            await self._ready.wait()
+            if self.client is None:
+                raise self.error or RuntimeError("No se pudo conectar con IOL.")
             return self.client
 
     async def _reset(self) -> None:
-        old, self.stack, self.client = self.stack, AsyncExitStack(), None
-        with anyio.move_on_after(5):
-            await old.aclose()
+        async with self.lock:
+            if self.client is None:
+                return
+            self._closed = anyio.Event()
+            self._drop.set()
+            with anyio.move_on_after(5):
+                await self._closed.wait()
 
     async def tools(self) -> list[types.Tool]:
         client = await self._connect()
