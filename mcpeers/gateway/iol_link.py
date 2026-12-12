@@ -9,6 +9,7 @@ import time
 from typing import Any
 from urllib.parse import urlencode
 
+import anyio
 import httpx
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -144,11 +145,21 @@ async def complete(code: str, flow: str) -> str:
     return pending["username"]
 
 
+_refreshing: dict[str, anyio.Lock] = {}
+
+
 async def access_token(username: str, force_refresh: bool = False) -> str:
-    tokens = _load_tokens(username)
-    if not tokens:
+    seen = _load_tokens(username)
+    if not seen:
         raise NotLinked("La cuenta de IOL todavía no está conectada al Gateway.")
-    if force_refresh or tokens["expires_at"] < time.time() + 60:
+    if not force_refresh and seen["expires_at"] >= time.time() + 60:
+        return seen["access_token"]
+    async with _refreshing.setdefault(username, anyio.Lock()):
+        tokens = _load_tokens(username)
+        if not tokens:
+            raise NotLinked("La cuenta de IOL todavía no está conectada al Gateway.")
+        if tokens["access_token"] != seen["access_token"] and tokens["expires_at"] >= time.time() + 60:
+            return tokens["access_token"]
         if not tokens.get("refresh_token"):
             raise NotLinked("El acceso a IOL venció. Volvé a conectar la cuenta.")
         async with httpx.AsyncClient(timeout=20) as http:
@@ -158,7 +169,7 @@ async def access_token(username: str, force_refresh: bool = False) -> str:
                 "client_id": await _client_id(http, meta), "resource": iol_url()})
         tokens = {**fresh, "refresh_token": fresh["refresh_token"] or tokens["refresh_token"]}
         _save_tokens(username, tokens)
-    return tokens["access_token"]
+        return tokens["access_token"]
 
 
 def unlink(username: str) -> None:
