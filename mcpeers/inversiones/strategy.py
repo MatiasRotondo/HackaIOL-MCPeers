@@ -116,7 +116,7 @@ def describe_condition(c: dict[str, Any]) -> str:
 def describe(strategy: dict[str, Any]) -> list[str]:
     side = "comprar" if strategy["lado"] == "buy" else "vender"
     amount = strategy["monto"]
-    how = {"pct_saldo": f"el {_pct(amount['valor'])} del saldo disponible", "cantidad": f"{amount['valor']:g} unidades",
+    how = {"pct_saldo": f"el {_pct(amount['valor'])} del saldo disponible", "cantidad": f"{amount['valor']:g} " + ("unidad" if amount["valor"] == 1 else "unidades"),
            "ars": f"{_ars(amount['valor'])}"}[amount["tipo"]]
     when = f"Los {WEEKDAYS[strategy['dia_semana']]}" if strategy["dia_semana"] is not None else "Cuando se cumpla"
     lines = [f"{when}: {side} {strategy['activo']} por {how}"]
@@ -126,5 +126,5 @@ def describe(strategy: dict[str, Any]) -> list[str]:
     lines.append(f"Activos permitidos: {', '.join(m['activos'])}")
     lines.append(f"Tope por orden: {_ars(m['tope_orden_ars'])} · por día: {_ars(m['tope_diario_ars'])}")
     lines.append(("Solo órdenes límite · " if m["solo_limite"] else "") + f"Vence el {m['vence']}")
-    lines.append("Autónoma: opera sola dentro de este mandato" if m["autonoma"] else "No autónoma: solo avisa")
+    lines.append("Autónoma: opera sola dentro de este mandato" if m["autonoma"] else "Manual: cada orden te pide tu OK (por Telegram o en la tarjeta)")
     return lines
