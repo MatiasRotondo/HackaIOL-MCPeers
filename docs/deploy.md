@@ -103,7 +103,7 @@ Son tres contenedores con el perfil `trading`, así que no arrancan si no se act
 - **`trading-exporter`:** pasa los datos a SQLite.
 - **`grafana`:** el dashboard.
 
-El bot y el exportador usan la misma imagen que el Gateway y comparten el volumen `trading`. Grafana lo monta en solo lectura. Grafana no publica puertos: Caddy lo sirve en `https://mcpeers.summifai.net/<DASHBOARD_TOKEN>/dashboard/`, con acceso anónimo de solo lectura.
+El bot y el exportador usan la misma imagen que el Gateway y comparten el volumen `trading`. Grafana lo monta en solo lectura. Grafana no publica puertos: Caddy lo sirve en `https://mcpeers.summifai.net/dashboard/`, público y con acceso anónimo de solo lectura: cualquiera con la URL ve los datos del bot.
 
 **En el deploy, el bot arranca en simulación** (`TRADING_DRY_RUN=1` por defecto):
 
@@ -113,7 +113,6 @@ El bot y el exportador usan la misma imagen que el Gateway y comparten el volume
 Para que opere de verdad: `make config KEY=TRADING_DRY_RUN VALUE=0` y `make deploy`.
 
 ```bash
-make secrets                                   # genera DASHBOARD_TOKEN si falta
 make config KEY=IOL_API_URL VALUE=https://api.iolinversiones.com
 make secreto KEY=IOL_USERNAME
 make secreto KEY=IOL_PASSWORD

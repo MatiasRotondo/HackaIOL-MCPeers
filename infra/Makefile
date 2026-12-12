@@ -28,8 +28,8 @@ bootstrap: ## Crea el bucket del estado de Terraform (privado, cifrado, versiona
 init: ## Inicializa Terraform con el estado en S3
 	terraform init -input=false -reconfigure -backend-config="bucket=$(BUCKET)" -backend-config="profile=$(PROFILE)"
 
-secrets: ## Genera MCP_TOKEN, GATEWAY_SECRET_KEY, GATEWAY_AGENT_TOKEN y DASHBOARD_TOKEN si no existen, y carga ANTHROPIC_API_KEY si está en ../.env
-	@for p in MCP_TOKEN GATEWAY_SECRET_KEY GATEWAY_AGENT_TOKEN DASHBOARD_TOKEN; do \
+secrets: ## Genera MCP_TOKEN, GATEWAY_SECRET_KEY y GATEWAY_AGENT_TOKEN si no existen, y carga ANTHROPIC_API_KEY si está en ../.env
+	@for p in MCP_TOKEN GATEWAY_SECRET_KEY GATEWAY_AGENT_TOKEN; do \
 		$(AWS) ssm get-parameter --name /mcpeers/$$p >/dev/null 2>&1 || \
 		$(AWS) ssm put-parameter --name /mcpeers/$$p --type SecureString --value "$$(openssl rand -hex 32)" >/dev/null; \
 		$(AWS) ssm add-tags-to-resource --resource-type Parameter --resource-id /mcpeers/$$p --tags $(TAGS); \
@@ -77,7 +77,7 @@ url: ## Muestra la URL para el conector de Claude Desktop
 	else echo "$$(terraform output -raw url)/$$($(AWS) ssm get-parameter --name /mcpeers/MCP_TOKEN --with-decryption --query Parameter.Value --output text)/mcp"; fi
 
 dashboard: ## Muestra la URL del dashboard de trading (requiere COMPOSE_PROFILES=trading)
-	@echo "$$(terraform output -raw url)/$$($(AWS) ssm get-parameter --name /mcpeers/DASHBOARD_TOKEN --with-decryption --query Parameter.Value --output text)/dashboard/"
+	@echo "$$(terraform output -raw url)/dashboard/"
 
 logs: ## Estado de los contenedores y últimas líneas de logs (también en CloudWatch /mcpeers/app)
 	@id=$$($(AWS) ssm send-command --instance-ids $(INSTANCE) --document-name AWS-RunShellScript --parameters '{"commands":["cd /opt/mcpeers && docker compose --env-file .env ps -a && docker compose --env-file .env logs --no-log-prefix --tail 25 gateway 2>&1"]}' --query Command.CommandId --output text); \
