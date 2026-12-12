@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import os
 import time
 
 import anyio
@@ -19,7 +20,7 @@ SIZE = {"ARS": 1_000_000, "USD": 800}
 MAX_POSITIONS = {"ARS": 10, "USD": 6}
 MIN_ANCHOR_AGE_S = 10 * 60
 BUY_SLIP_BPS = 5
-CYCLE_S = 6
+CYCLE_S = float(os.environ.get("TRADING_CYCLE_S") or 0) or 6
 NO_NEW_ENTRIES = dt.time(16, 45)
 FLATTEN_USD = dt.time(16, 56)
 STOP_AT = dt.time(16, 58)
@@ -52,7 +53,7 @@ def at(t: dt.time) -> bool:
 async def main() -> None:
     load_env()
     from mcpeers.iol.api import IOLApi, IOLApiError
-    from trading.broker import Broker
+    from trading.broker import Broker, dry_run
     from trading.engine import Engine, currency_of, retry, snapshot
 
     universe = ARS_UNIVERSE + USD_UNIVERSE
@@ -72,7 +73,7 @@ async def main() -> None:
                     pass
             if o.get("type") == "Compra" and float((o.get("executed") or {}).get("qty") or 0) > 0:
                 entries.setdefault(o["symbol"], float(o["executed"]["price"]))
-        say(f"modo agresivo: entrada −{ENTRY_BPS} bps · salida ≥ +{MIN_PROFIT_BPS} bps · tamaño {SIZE} · máx {MAX_POSITIONS}")
+        say(f"{'SIMULACIÓN (no opera) · ' if dry_run() else ''}modo agresivo: entrada −{ENTRY_BPS} bps · salida ≥ +{MIN_PROFIT_BPS} bps · tamaño {SIZE} · máx {MAX_POSITIONS}")
         cycle = 0
         while not at(STOP_AT):
             cycle += 1
@@ -167,5 +168,16 @@ async def safe_cancel(b, oid: str) -> None:
         pass
 
 
+async def supervise() -> None:
+    from mcpeers.iol.api import IOLApiError
+    while not at(STOP_AT):
+        try:
+            await main()
+            return
+        except (IOLApiError, OSError) as exc:
+            say(f"✗ reinicio tras error: {exc}")
+            await anyio.sleep(10)
+
+
 if __name__ == "__main__":
-    anyio.run(main)
+    anyio.run(supervise)

@@ -122,6 +122,9 @@ def friendly(msg: str) -> str | None:
     m = re.match(r"✓ compra ([\d.]+) (\S+) @ ([\d.]+)", msg)
     if m:
         return f"🛒 Compró {fmt(float(m[1]), 0)} {m[2]} a {fmt(float(m[3]))} y dejó la venta puesta 1,15 % más arriba"
+    m = re.match(r"◌ compra simulada ([\d.]+) (\S+) @ ([\d.]+)", msg)
+    if m:
+        return f"🧪 Simulación: compraría {fmt(float(m[1]), 0)} {m[2]} a {fmt(float(m[3]))} (no se mandó la orden)"
     m = re.match(r"✗ compra [\d.]+ (\S+)", msg)
     if m:
         return f"⏸️ No llegó a comprar {m[1]}: el precio se movió antes"

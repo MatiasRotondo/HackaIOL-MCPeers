@@ -101,6 +101,8 @@ services:
       TZ: America/Argentina/Buenos_Aires
       TRADING_STATE: /data
       TRADING_AUTONOMOUS: ${TRADING_AUTONOMOUS:-0}
+      TRADING_DRY_RUN: ${TRADING_DRY_RUN:-1}
+      TRADING_CYCLE_S: ${TRADING_CYCLE_S:-}
       IOL_LIVE: ${IOL_LIVE:-0}
       IOL_API_URL:
       IOL_SANDBOX_HOSTS:

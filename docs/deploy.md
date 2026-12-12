@@ -107,6 +107,13 @@ Son tres contenedores con el perfil `trading`, así que no arrancan si no se act
 
 El bot y el exportador usan la misma imagen que el Gateway y comparten el volumen `trading`. Grafana lo monta en solo lectura. Grafana no publica puertos: Caddy lo sirve en `https://mcpeers.summifai.net/<DASHBOARD_TOKEN>/dashboard/`, con acceso anónimo de solo lectura.
 
+**En el deploy, el bot arranca en simulación** (`TRADING_DRY_RUN=1` por defecto):
+
+- lee precios, calcula señales y registra en el dashboard lo que haría ("🧪 Simulación: compraría…");
+- **no manda ni cancela órdenes**, aunque estén `IOL_LIVE=1` y `TRADING_AUTONOMOUS=1`.
+
+Para que opere de verdad: `make config KEY=TRADING_DRY_RUN VALUE=0` y `make deploy`.
+
 ```bash
 make secrets                                   # genera DASHBOARD_TOKEN si falta
 make config KEY=IOL_API_URL VALUE=https://api.iolinversiones.com
@@ -121,7 +128,8 @@ make dashboard                                 # URL del dashboard
 
 **Cuidados:**
 
-- **Una sola instancia del bot.** Antes de deployar hay que apagar el bot local: al arrancar, el bot cancela todas las órdenes pendientes de la cuenta, y dos bots en paralelo duplican las compras.
+- **Una sola instancia que opere.** Con `TRADING_DRY_RUN=0`, antes de deployar hay que apagar el bot local: al arrancar, el bot cancela todas las órdenes pendientes de la cuenta, y dos bots en paralelo duplican las compras. En simulación puede convivir con el bot local.
+- **Límite de pedidos:** los dos bots usan la misma cuenta, así que comparten el límite de pedidos de la API. Si el bot local empieza a recibir 429, conviene espaciar el ciclo del deployado, por ejemplo con `make config KEY=TRADING_CYCLE_S VALUE=20`.
 - **Horario:** el bot corre con hora de Buenos Aires. Termina a las 16:58 y no se reinicia (`restart: on-failure`).
 - **Sin las variables:** sin `IOL_LIVE=1` y `TRADING_AUTONOMOUS=1`, el bot igual arranca y cancela las órdenes pendientes, pero falla en la primera orden que intenta mandar. El exportador y el dashboard solo leen.
 - **Con el worker:** `refresh.sh` agrega `COMPOSE_PROFILES=worker` al final del `.env` cuando hay `WORKER_EVENTS_URL`, y esa línea pisa a `trading`. Para usar los dos hay que cambiar esa línea en `infra/user_data.sh.tftpl` por `worker,trading`.
