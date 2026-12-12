@@ -1,0 +1,15 @@
+# Proyecto uv (pyproject.toml + uv.lock): receta de
+# https://mise.jdx.dev/mise-cookbook/python.html
+# La versión de Python sale de .python-version (la leen mise y uv).
+[tools]
+uv = "latest"
+node = "24"
+
+[settings]
+idiomatic_version_file_enable_tools = ["python"]
+# mise activa (y crea si falta) el .venv que maneja uv
+python.uv_venv_auto = "create|source"
+
+# Carga las variables de entorno desde un archivo .env (si existe)
+[env]
+_.file = ".env"
