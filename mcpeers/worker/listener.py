@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 import httpx
 from pydantic import BaseModel
-from tenacity import RetryCallState, retry, retry_if_exception_type, retry_if_result
+from tenacity import RetryCallState, RetryError, retry, retry_if_exception, retry_if_result, stop_after_attempt, stop_after_delay, stop_any, wait_random
 
 from mcpeers.worker.store import EventStore
 
@@ -40,13 +40,13 @@ def parse_sse(lines: Iterator[str]) -> Iterator[SSEMessage]:
             data.append(value)
 
 
-def _stop_requested(state: RetryCallState) -> bool:
-    return state.args[0]._stop_event.is_set()
-
-
-def _wait_backoff(state: RetryCallState) -> float:
-    return state.args[0]._next_delay()
-
+def _is_transient(exc: BaseException) -> bool:
+    if isinstance(exc, httpx.TransportError):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return status >= 500 or status == 429
+    return False
 
 def _log_retry(state: RetryCallState) -> None:
     exc = state.outcome.exception() if state.outcome else None
@@ -70,9 +70,18 @@ class EventListener(threading.Thread):
         consume = type(self)._consume.retry_with(sleep=self._stop_event.wait)
         try:
             consume(self)
-        except Exception as exc:
+        except httpx.HTTPStatusError as exc:
             if not self._stop_event.is_set():
-                log.error("listener stopped: %s", exc)
+                log.error("listener stopped: HTTP %d from %s, check the URL and token", exc.response.status_code, self._url)
+                self._stop_event.set()
+        except RetryError:
+            if not self._stop_event.is_set():
+                log.error("listener stopped: gave up reconnecting")
+                self._stop_event.set()
+        except Exception:
+            if not self._stop_event.is_set():
+                log.exception("listener stopped")
+                self._stop_event.set()
 
     def _next_delay(self) -> float:
         delay = min(2.0**self._failures, self._backoff_max)
@@ -80,9 +89,9 @@ class EventListener(threading.Thread):
         return delay
 
     @retry(
-        retry=retry_if_result(lambda _: True) | retry_if_exception_type(),
-        stop=_stop_requested,
-        wait=_wait_backoff,
+        retry=retry_if_result(lambda _: True) | retry_if_exception(_is_transient),
+        stop=(stop_after_delay(10), stop_after_attempt(3)),
+        wait=wait_random(min=1, max=2),
         before_sleep=_log_retry,
         reraise=True,
     )
