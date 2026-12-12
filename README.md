@@ -9,6 +9,7 @@ El **IOL Gateway** es un servidor MCP que se pone **entre cualquier asistente de
 - **Reglas fuera de la IA.** Cada llamada pasa por tus reglas, escritas en [Cedar](https://www.cedarpolicy.com/): topes por orden y por día, activos permitidos, horario de mercado y freno a los loops. El modelo no las puede saltear.
 - **Vos aprobás, no la IA.** Cuando una regla lo pide, la orden espera tu aprobación en un formulario que te muestra el cliente y que el modelo no puede responder por vos.
 - **El token de IOL no sale del Gateway.** Te conectás con el login oficial de IOL. El Gateway guarda el token cifrado y le da al asistente un token propio, así que el asistente nunca ve tu acceso a IOL.
+- **Tarjetas en el chat (A2UI como MCP App).** Las estrategias para firmar, las órdenes para aprobar y las vistas que pedís ("mostrame…") aparecen como tarjetas dentro de Claude Desktop, con botones que solo puede usar la persona.
 - **Estrategias con mandato firmado.** Le pedís una estrategia al agente de inversiones, la firmás (o la rechazás) y él la vigila 24/7. Si la firmaste como **autónoma**, opera sola dentro de ese mandato; si es **manual**, cada orden te llega por **Telegram** para aprobarla.
 - **Todo queda registrado** en un audit log encadenado por hash, que se puede verificar.
 
@@ -79,8 +80,10 @@ Cualquier cliente que soporte **servidores MCP remotos (Streamable HTTP) con OAu
 | *"Comprá 1 GGAL"* | Te aparece un **formulario de aprobación**: con la cuenta de IOL, toda operación lo pide. Aprobás y se ejecuta |
 | *"Comprá 1.000 GGAL"* | 🛑 **Bloqueada** por el tope por orden, con el motivo |
 | *"Aceptá la declaración jurada"* | 🛑 Bloqueada siempre: `accept_ddjj` tiene efecto legal |
-| *"Creá una estrategia que compre 2 SPY los lunes si está sobre su media de 10 semanas, autónoma"* | El agente la interpreta (A2A) y te muestra lo que pediste vs. lo que entendió: la **firmás** o la rechazás |
-| *"Mostrame mis estrategias"* / *"Pausá todo"* | Los mandatos firmados y el botón de pánico (`estrategias`, `pausar_todo`) |
+| *"Creá una estrategia que compre 2 SPY los lunes si está sobre su media de 10 semanas, autónoma"* | El agente la interpreta (A2A) y aparece una **tarjeta** con lo que pediste vs. lo que entendió: la **firmás** o la rechazás con los botones |
+| *"Mostrame mis estrategias"* / *"Pausá todo"* | Tarjeta con los mandatos firmados (con botón para pausar) y el botón de pánico |
+| *"Mostrame cómo vienen GGAL y SPY"* | El agente arma una **vista A2UI** con precios, gráfico y tus estrategias; el Gateway la valida contra su catálogo antes de mostrarla |
+| *"¿Tengo algo pendiente?"* | Tarjeta con lo que espera tu firma o tu aprobación (`revisar_pendientes`) |
 | *"Evaluá mis estrategias ahora"* | El agente las evalúa ya: si es autónoma ejecuta, si es manual te llega por Telegram |
 | *"Mostrame la evolución de mi patrimonio"* | El gráfico de IOL (`show_aum_evolution`), que pasa por el Gateway |
 | *"Verificá el audit log"* | Muestra que la cadena está íntegra y las últimas decisiones (`verificar_audit`) |
@@ -200,6 +203,8 @@ sequenceDiagram
 |---|---|
 | [`docs/arquitectura.md`](docs/arquitectura.md) | Las piezas y el flujo de una orden |
 | [`docs/contrato-agente.md`](docs/contrato-agente.md) | Qué se dicen el Gateway, el agente y el MCP de inversiones |
+| [`docs/probar.md`](docs/probar.md) | Cómo probarlo paso a paso con la cuenta de prueba |
+| [`docs/demo.md`](docs/demo.md) | El guion del demo de 3 minutos |
 | [`docs/decisiones.md`](docs/decisiones.md) | Las decisiones de diseño y por qué |
 | [`docs/deploy.md`](docs/deploy.md) | El deploy en AWS (EC2, Caddy, Terraform) |
 | [`docs/desarrollo.md`](docs/desarrollo.md) | Cómo correrlo en local, con el mock o la cuenta de prueba |
