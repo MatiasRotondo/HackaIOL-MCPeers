@@ -42,6 +42,8 @@
 
 (gateway) {
 	reverse_proxy gateway:8766 {
+		header_down -Via
+		header_down -Server
 		flush_interval -1
 		transport http {
 			read_timeout 10m
