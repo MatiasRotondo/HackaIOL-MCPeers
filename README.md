@@ -139,6 +139,28 @@ IOL_PASSWORD=<contraseña>
 
 y corré `TARGET=sandbox make conexion`. Solo lee: muestra cotización, saldo y posiciones tal como las devuelve el simulador, para compararlas con el mock (sus respuestas son [SUPUESTO]). El MCP se autoriza por OAuth en el navegador; el callback usa el puerto 8767 (`IOL_OAUTH_PORT`).
 
+## El worker de eventos
+
+Escucha una URL de eventos (SSE), los guarda en SQLite y los pasa a un handler en otro hilo. Vive en [`mcpeers/worker/`](mcpeers/worker/) y por ahora el handler solo los loguea: ahí se conectan los otros módulos (MCP o A2A).
+
+| Variable (en `.env`) | Qué es | Por defecto |
+|---|---|---|
+| `WORKER_EVENTS_URL` | URL SSE a escuchar (obligatoria) | — |
+| `WORKER_EVENTS_TOKEN` | Token para el header `Authorization: Bearer` (opcional) | — |
+| `WORKER_DB` | Archivo SQLite (se guarda como ruta absoluta) | `events.db` |
+
+```bash
+make worker      # lee WORKER_EVENTS_URL del .env
+```
+
+Para verificar que anda, con el worker corriendo, mirá la tabla `events`. Cada evento pasa de `pending` a `done`:
+
+```bash
+sqlite3 events.db "select id, type, status, attempts from events order by id desc limit 5"
+```
+
+Si la conexión se corta, el worker reconecta solo con espera exponencial (hasta 30 s) y retoma desde el último `id` recibido. Si el handler falla, reintenta el evento hasta 3 veces y después lo deja en `failed`. El schema está en [`schema.sql`](mcpeers/worker/schema.sql).
+
 ## Las reglas
 
 Viven en [`mcpeers/gateway/reglas.cedar`](mcpeers/gateway/reglas.cedar), escritas en Cedar. Cada una lleva un `@id` y un `@reason`, que es lo que se le explica a la persona. Se evalúan **fuera del modelo de IA** y, si algo falla, la respuesta es *deny*.
@@ -171,6 +193,7 @@ Los montos son `[ILUSTRATIVO]` y se cambian en `state/parametros.json`. Cada dec
 | `make reglas` | Muestra los parámetros y las reglas |
 | `make audit` | Verifica el audit log y muestra las últimas decisiones |
 | `make pendientes` | Lista los pedidos que esperan aprobación |
+| `make worker` | Levanta el worker de eventos (`WORKER_EVENTS_URL` en `.env`) |
 
 ## Qué hay en el repo
 
@@ -179,6 +202,7 @@ Los montos son `[ILUSTRATIVO]` y se cambian en `state/parametros.json`. Cada dec
 | `mcpeers/gateway/` | El IOL Gateway: reglas Cedar (`reglas.cedar`, `policy.py`), contexto de cada orden, aprobaciones con código de un uso, audit log y el servidor MCP (`server.py`) |
 | `mcpeers/mock/` | Mock de IOL: el MCP (tools core) y la API REST (`/api`) sobre la misma cuenta sintética, para desarrollar sin plata real ni mercado |
 | `mcpeers/iol/` | Conexión a IOL: cliente MCP (`client.py`, OAuth para el real) y cliente de la API REST (`api.py`), con el guard aplicado a las operaciones |
+| `mcpeers/worker/` | Worker de eventos: escucha una URL SSE, guarda en SQLite (`schema.sql`) y despacha a un handler en otro hilo |
 | `mcpeers/guard/` | Guard para Claude Code: bloquea las órdenes contra la cuenta real mientras desarrollamos |
 | `docs/` | Arquitectura y decisiones |
 | `.mcp.json` | Servidores MCP para Claude Code: el Gateway (`iol-gateway`), el mock (`iol-mock`) y el real (`iol`, en *Solo lectura*) |

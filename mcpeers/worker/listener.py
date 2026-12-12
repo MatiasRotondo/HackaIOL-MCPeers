@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 import httpx
 from pydantic import BaseModel
-from tenacity import RetryCallState, Retrying, retry_always, stop_when_event_set
+from tenacity import RetryCallState, retry, retry_if_exception_type, retry_if_result
 
 from mcpeers.worker.store import EventStore
 
@@ -40,6 +40,20 @@ def parse_sse(lines: Iterator[str]) -> Iterator[SSEMessage]:
             data.append(value)
 
 
+def _stop_requested(state: RetryCallState) -> bool:
+    return state.args[0]._stop_event.is_set()
+
+
+def _wait_backoff(state: RetryCallState) -> float:
+    return state.args[0]._next_delay()
+
+
+def _log_retry(state: RetryCallState) -> None:
+    exc = state.outcome.exception() if state.outcome else None
+    reason = repr(exc) if exc else "stream closed"
+    log.warning("connection lost: %s (attempt %d)", reason, state.attempt_number)
+
+
 class EventListener(threading.Thread):
     def __init__(self, url: str, store: EventStore, stop: threading.Event, headers: dict[str, str] | None = None,
                  backoff_max: float = 30.0):
@@ -53,31 +67,25 @@ class EventListener(threading.Thread):
         self._failures = 0
 
     def run(self) -> None:
-        retrying = Retrying(
-            retry=retry_always,
-            stop=stop_when_event_set(self._stop_event),
-            wait=self._wait,
-            sleep=lambda seconds: self._stop_event.wait(seconds),
-            before_sleep=self._log_retry,
-            reraise=True,
-        )
+        consume = type(self)._consume.retry_with(sleep=self._stop_event.wait)
         try:
-            retrying(self._consume)
+            consume(self)
         except Exception as exc:
             if not self._stop_event.is_set():
                 log.error("listener stopped: %s", exc)
 
-    def _wait(self, state: RetryCallState) -> float:
+    def _next_delay(self) -> float:
         delay = min(2.0**self._failures, self._backoff_max)
         self._failures += 1
         return delay
 
-    @staticmethod
-    def _log_retry(state: RetryCallState) -> None:
-        exc = state.outcome.exception() if state.outcome else None
-        reason = repr(exc) if exc else "stream closed"
-        log.warning("connection lost: %s (retry in %.0fs)", reason, state.next_action.sleep)
-
+    @retry(
+        retry=retry_if_result(lambda _: True) | retry_if_exception_type(),
+        stop=_stop_requested,
+        wait=_wait_backoff,
+        before_sleep=_log_retry,
+        reraise=True,
+    )
     def _consume(self) -> None:
         headers = {"Accept": "text/event-stream", "Cache-Control": "no-cache", **self._headers}
         last_id = self._store.last_source_id()
