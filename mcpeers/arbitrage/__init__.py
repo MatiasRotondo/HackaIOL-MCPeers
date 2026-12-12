@@ -11,6 +11,8 @@ from mcpeers.arbitrage.models import (
     OrderLeg,
     PairSnapshot,
 )
+from mcpeers.arbitrage.probe import SimulatorDiagnostic, diagnose_simulator, format_diagnostic
+from mcpeers.arbitrage.relval import PairDeviation, compute_deviations, find_relval_opportunities
 from mcpeers.arbitrage.runner import TickSummary, run_loop, run_once
 from mcpeers.arbitrage.scanner import AccountState, fetch_account_state, find_opportunities, scan_snapshots
 
@@ -25,11 +27,17 @@ __all__ = [
     "LegResult",
     "OrderBook",
     "OrderLeg",
+    "PairDeviation",
     "PairSnapshot",
+    "SimulatorDiagnostic",
     "TickSummary",
+    "compute_deviations",
+    "diagnose_simulator",
     "execute_opportunity",
     "fetch_account_state",
     "find_opportunities",
+    "find_relval_opportunities",
+    "format_diagnostic",
     "run_loop",
     "run_once",
     "scan_snapshots",

@@ -10,9 +10,11 @@ from mcpeers.arbitrage import (
     AssetPair,
     BookLevel,
     OrderBook,
+    diagnose_simulator,
     execute_opportunity,
     fetch_account_state,
     find_opportunities,
+    find_relval_opportunities,
     run_once,
     scan_snapshots,
 )
@@ -58,7 +60,7 @@ class TestArbitrageEndToEnd(unittest.TestCase):
     def test_no_opportunity_when_spread_below_fees(self) -> None:
         async def scenario() -> None:
             account = market.Account()
-            config = ArbConfig(min_net_spread_bps=15.0, dry_run=True)
+            config = ArbConfig(enable_layer2=False, min_net_spread_bps=15.0, dry_run=True)
             async with self._make_api(account) as api:
                 summary = await run_once(api, config)
             self.assertEqual(len(summary.snapshots), 4)
@@ -166,6 +168,109 @@ class TestArbitrageEndToEnd(unittest.TestCase):
         api = IOLApi("real", username="x", password="y")
         with self.assertRaises(OperationBlocked):
             api.authorize("create_order", human_approved=False)
+
+    def test_cycle_4leg_usd_starts_from_usd_cash(self) -> None:
+        async def scenario() -> None:
+            account = market.Account(
+                cash={"ARS": 0.0, "USD": 200.0},
+                holdings={},
+                fungible=True,
+                commission_rate=0.001,
+                market_fee_rate=0.0005,
+                price_overrides={"AL30": 95_000.0, "AL30D": 66.5, "IBIT": 7_900.0, "IBITD": 5.12},
+            )
+            config = ArbConfig(
+                mode="cycle",
+                enable_layer2=False,
+                min_net_spread_bps=25.0,
+                max_notional_ars=300_000.0,
+                dry_run=False,
+            )
+            async with self._make_api(account) as api:
+                summary = await run_once(api, config)
+            self.assertTrue(summary.opportunities)
+            self.assertEqual(summary.opportunities[0].mode, "cycle_4leg_usd")
+            assert summary.report is not None
+            self.assertTrue(summary.report.success)
+            self.assertEqual(summary.report.residual_exposure, {})
+            self.assertGreater(account.cash["USD"], 200.0)
+
+        anyio.run(scenario)
+
+    def test_layer2_relval_entry_and_mean_reversion_exit_in_ars(self) -> None:
+        async def scenario() -> None:
+            account = market.Account(
+                cash={"ARS": 500_000.0, "USD": 0.0},
+                holdings={},
+                fungible=False,
+                commission_rate=0.001,
+                market_fee_rate=0.0005,
+                price_overrides={"IBIT": 7_100.0, "IBITD": 5.12},
+            )
+            config = ArbConfig(
+                mode="inventory",
+                enable_layer2=True,
+                min_net_spread_bps=15.0,
+                relval_entry_bps=100.0,
+                relval_exit_bps=25.0,
+                dry_run=False,
+            )
+            async with self._make_api(account) as api:
+                entry = await run_once(api, config)
+                self.assertTrue(entry.opportunities)
+                self.assertEqual(entry.opportunities[0].mode, "relval_ars")
+                self.assertEqual(entry.opportunities[0].reason, "entry_cheap_fx")
+                assert entry.report is not None and entry.report.success
+                self.assertGreater(account.holdings.get("IBIT", {}).get("cantidad", 0), 0)
+
+                account.price_overrides["IBIT"] = 7_580.0
+                exit_tick = await run_once(api, config)
+                self.assertTrue(exit_tick.opportunities)
+                self.assertEqual(exit_tick.opportunities[0].mode, "relval_ars")
+                self.assertIn(exit_tick.opportunities[0].reason, ("mean_reversion", "take_profit"))
+                assert exit_tick.report is not None and exit_tick.report.success
+                self.assertNotIn("IBIT", account.holdings)
+                self.assertGreater(account.cash["ARS"], 500_000.0)
+
+        anyio.run(scenario)
+
+    def test_layer2_stop_loss_triggers(self) -> None:
+        async def scenario() -> None:
+            account = market.Account(
+                cash={"ARS": 500_000.0, "USD": 0.0},
+                holdings={"IBIT": {"cantidad": 10, "ppc": 7_580.0}},
+                fungible=False,
+                commission_rate=0.001,
+                market_fee_rate=0.0005,
+                price_overrides={"IBIT": 7_200.0, "IBITD": 5.12},
+            )
+            config = ArbConfig(
+                mode="inventory",
+                enable_layer2=True,
+                relval_stop_loss_bps=150.0,
+                dry_run=False,
+            )
+            async with self._make_api(account) as api:
+                state = await fetch_account_state(api)
+                snaps = await scan_snapshots(api, config.pairs)
+                opps = await find_relval_opportunities(api, config, snaps, state)
+                self.assertTrue(opps)
+                self.assertEqual(opps[0].reason, "stop_loss")
+
+        anyio.run(scenario)
+
+    def test_simulator_diagnostic_probe(self) -> None:
+        async def scenario() -> None:
+            account = market.Account()
+            config = ArbConfig()
+            async with self._make_api(account) as api:
+                diag = await diagnose_simulator(api, config.pairs)
+            self.assertTrue(diag.depth_supported)
+            self.assertEqual(len(diag.active_pairs), 4)
+            self.assertIn("AL30", diag.fee_bps_by_symbol)
+            self.assertGreater(diag.median_fx, 0.0)
+
+        anyio.run(scenario)
 
 
 if __name__ == "__main__":

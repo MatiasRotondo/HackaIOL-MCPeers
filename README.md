@@ -74,24 +74,33 @@ Cualquier cliente que soporte **servidores MCP remotos (Streamable HTTP) con OAu
 | *"Aceptá la declaración jurada"* | 🛑 Bloqueada siempre: `accept_ddjj` tiene efecto legal |
 | *"Verificá el audit log"* | Muestra que la cadena está íntegra y las últimas decisiones (`verificar_audit`) |
 
-## PoC de arbitraje de dólar implícito (MEP)
+## PoC de arbitraje de dólar implícito (MEP) y valor relativo
 
-Vive en [`mcpeers/arbitrage/`](mcpeers/arbitrage/) y opera sobre la API REST de IOL (`IOLApi`). Escanea de forma concurrente las puntas (`depth`, con fallback a `quote`) de pares ARS/USD (`AL30/AL30D`, `GD30/GD30D`, `SPY/SPYD`, `IBIT/IBITD`), valida costos exactos con `estimate_order` y arma dos modos de ejecución:
+Vive en [`mcpeers/arbitrage/`](mcpeers/arbitrage/) y opera sobre la API REST de IOL (`IOLApi`) en dos capas priorizadas:
 
-- **`cycle_4leg` (4 patas, cash-neutral en ARS):** compra barato en ARS, vende la especie D en USD, compra la especie D del activo caro y cierra vendiendo en ARS. Requiere fungibilidad entre especies (`X` ↔ `XD`).
-- **`inventory_2leg` (2 patas, sin fungibilidad):** aprovecha tenencias existentes en ARS/USD para capturar el descalce con la mitad de comisiones.
+- **Capa 1 — Arbitraje puro MEP (prioridad 1):**
+  - `cycle_4leg` / `cycle_4leg_usd` (4 patas, cash-neutral arrancando desde ARS o desde USD, con barrido de USD residual). Requiere fungibilidad entre especies (`X` ↔ `XD`).
+  - `inventory_2leg` (2 patas, sin fungibilidad): usa tenencias existentes en ARS/USD para capturar el descalce con la mitad de comisiones.
+- **Capa 2 — Valor relativo en ARS (prioridad 2, activa por defecto):**
+  - `relval_ars`: mide el desvío del dólar implícito de cada activo contra la mediana del panel. Entra en ARS en el activo más barato cuando supera `--relval-entry-bps` (descontando comisiones ida y vuelta) y cierra por reversión a la mediana, take-profit (`--relval-tp-bps`) o stop-loss (`--relval-sl-bps`). Funciona **100% en ARS**, sin fungibilidad ni saldo en USD.
 
 Por defecto corre en **dry-run** (solo simula y muestra las patas). Para ejecutar contra un target permitido (`mock`, `mock-http` o `sandbox`) se pasa `--execute`; contra la cuenta real el guard lo bloquea igual.
 
-**Verificar que anda (autocontenido contra mock in-process)**
+**1. Diagnosticar el simulador apenas den acceso (solo lectura)**
+
+```bash
+make arbitraje-probe TARGET=sandbox
+```
+
+Muestra en segundos los saldos/tenencias iniciales, las comisiones reales por pata (y break-even de 2 y 4 patas), si `/depth` responde o cae a `/quote`, si `T0 ≠ T1` y los desvíos actuales de dólar implícito.
+
+**2. Verificar punta a punta contra el mock in-process**
 
 ```bash
 make arbitraje-demo
 ```
 
-Tiene que mostrar la tabla de dólar implícito por par, detectar el descalce `[ILUSTRATIVO]` entre `AL30/AL30D` e `IBIT/IBITD`, ejecutar las 4 patas limit y terminar con un aumento neto en la caja ARS y sin exposición residual.
-
-**Correr contra el simulador o `make mock`**
+**3. Correr contra el simulador o `make mock`**
 
 ```bash
 make arbitraje TARGET=mock-http ARGS="--once"
@@ -99,7 +108,7 @@ make arbitraje TARGET=sandbox ARGS="--mode auto --min-spread-bps 20 --max-notion
 make arbitraje TARGET=sandbox ARGS="--execute --interval 1.0"
 ```
 
-Tests unitarios y end-to-end:
+Tests unitarios y end-to-end (12 tests):
 
 ```bash
 uv run python -m unittest discover -s tests -v

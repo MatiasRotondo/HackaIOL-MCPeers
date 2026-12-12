@@ -67,7 +67,7 @@ class OrderLeg:
 
 @dataclass(frozen=True)
 class ArbOpportunity:
-    mode: Literal["cycle_4leg", "inventory_2leg"]
+    mode: Literal["cycle_4leg", "cycle_4leg_usd", "inventory_2leg", "relval_ars"]
     buy_pair: AssetPair
     sell_pair: AssetPair
     buy_usd_fx: float
@@ -77,6 +77,7 @@ class ArbOpportunity:
     expected_profit_ars: float
     capital_ars: float
     legs: tuple[OrderLeg, ...]
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,7 @@ class ExecutionReport:
 class ArbConfig:
     pairs: tuple[AssetPair, ...] = DEFAULT_PAIRS
     mode: Literal["cycle", "inventory", "auto"] = "auto"
+    enable_layer2: bool = True
     min_net_spread_bps: float = 15.0
     max_notional_ars: float = 250_000.0
     max_slippage_bps: float = 10.0
@@ -113,7 +115,14 @@ class ArbConfig:
     max_cycles: int | None = None
     max_consecutive_errors: int = 3
     min_cash_ars_floor: float = 50_000.0
+    min_cash_usd_floor: float = 0.0
     settlement_term: str = "T1"
     fill_timeout_s: float = 2.0
     fill_poll_s: float = 0.25
     fallback_quote_qty: float = 100.0
+    relval_entry_bps: float = 120.0
+    relval_exit_bps: float = 25.0
+    relval_take_profit_bps: float = 180.0
+    relval_stop_loss_bps: float = 150.0
+    relval_max_position_ars: float = 200_000.0
+    relval_max_total_ars: float = 600_000.0

@@ -26,6 +26,7 @@ class AccountState:
     cash_ars: float
     cash_usd: float
     holdings: dict[str, float]
+    average_prices: dict[str, float]
 
 
 def _extract_available(payload: Any) -> float:
@@ -36,17 +37,21 @@ def _extract_available(payload: Any) -> float:
     return 0.0
 
 
-def _extract_holdings(payload: Any) -> dict[str, float]:
-    out: dict[str, float] = {}
+def _extract_positions(payload: Any) -> tuple[dict[str, float], dict[str, float]]:
+    holdings: dict[str, float] = {}
+    avg_prices: dict[str, float] = {}
     items = payload.get("positions", []) if isinstance(payload, dict) else []
     for item in items:
         if not isinstance(item, dict):
             continue
         symbol = str(item.get("symbol", "")).upper()
         qty = float(item.get("quantity") or 0.0)
+        avg = float(item.get("average_price") or item.get("ppc") or item.get("last_price") or 0.0)
         if symbol and qty > 0:
-            out[symbol] = out.get(symbol, 0.0) + qty
-    return out
+            holdings[symbol] = holdings.get(symbol, 0.0) + qty
+            if avg > 0:
+                avg_prices[symbol] = avg
+    return holdings, avg_prices
 
 
 async def fetch_account_state(api: IOLApi) -> AccountState:
@@ -69,10 +74,12 @@ async def fetch_account_state(api: IOLApi) -> AccountState:
         tg.start_soon(load_us)
         tg.start_soon(load_pos)
 
+    holdings, avg_prices = _extract_positions(results.get("pos"))
     return AccountState(
         cash_ars=_extract_available(results.get("ar")),
         cash_usd=_extract_available(results.get("us")),
-        holdings=_extract_holdings(results.get("pos")),
+        holdings=holdings,
+        average_prices=avg_prices,
     )
 
 
@@ -218,10 +225,12 @@ async def _build_cycle_4leg(
             q_buy -= buy_pair.min_lot
             continue
 
+        usable_usd_sweep = min(max(0.0, account.cash_usd - config.min_cash_usd_floor), sell_snap.usd_book.best_ask * 1.05)
+        usd_available = usd_proceeds + usable_usd_sweep
         max_sell_qty = min(
             max_depth_quantity(sell_snap.usd_book.asks),
             max_depth_quantity(sell_snap.ars_book.bids),
-            usd_proceeds / (sell_snap.usd_book.best_ask * 1.005),
+            usd_available / (sell_snap.usd_book.best_ask * 1.005),
         )
         q_sell = _round_lot(max_sell_qty, sell_pair.min_lot)
         while q_sell > 0:
@@ -240,7 +249,7 @@ async def _build_cycle_4leg(
                 settlement_term=sell_pair.settlement_term,
             )
             leg3, _ = await _estimate_leg(api, leg3_raw)
-            if leg3.expected_net <= usd_proceeds + 1e-6:
+            if leg3.expected_net <= usd_available + 1e-6:
                 leg4_raw = OrderLeg(
                     symbol=sell_pair.ars_symbol,
                     side="sell",
@@ -251,9 +260,9 @@ async def _build_cycle_4leg(
                     settlement_term=sell_pair.settlement_term,
                 )
                 leg4, _ = await _estimate_leg(api, leg4_raw)
-                residual_usd = max(0.0, usd_proceeds - leg3.expected_net)
-                utilization = leg3.expected_net / usd_proceeds
-                expected_profit_ars = (leg4.expected_net - leg1.expected_net) + residual_usd * buy_snap.buy_usd_fx
+                usd_delta = usd_proceeds - leg3.expected_net
+                utilization = min(1.0, leg3.expected_net / usd_proceeds)
+                expected_profit_ars = (leg4.expected_net - leg1.expected_net) + usd_delta * buy_snap.buy_usd_fx
                 net_spread_bps = (expected_profit_ars / leg1.expected_net) * 10_000.0
                 if net_spread_bps >= config.min_net_spread_bps and expected_profit_ars > 0:
                     score = net_spread_bps * utilization
@@ -276,6 +285,139 @@ async def _build_cycle_4leg(
         if best_opp is not None and (best_opp.legs[2].expected_net / usd_proceeds) >= 0.92:
             break
         q_buy -= buy_pair.min_lot
+    return best_opp
+
+
+async def _build_cycle_4leg_usd(
+    api: IOLApi,
+    config: ArbConfig,
+    buy_snap: PairSnapshot,
+    sell_snap: PairSnapshot,
+    account: AccountState,
+    gross_spread_bps: float,
+) -> ArbOpportunity | None:
+    usable_usd = max(0.0, account.cash_usd - config.min_cash_usd_floor)
+    budget_usd = min(config.max_notional_ars / buy_snap.buy_usd_fx, usable_usd)
+    if budget_usd <= 0:
+        return None
+
+    buy_pair = buy_snap.pair
+    sell_pair = sell_snap.pair
+    max_sell_qty = min(
+        max_depth_quantity(sell_snap.usd_book.asks),
+        max_depth_quantity(sell_snap.ars_book.bids),
+        budget_usd / (sell_snap.usd_book.best_ask * 1.015),
+    )
+    q_sell_max = _round_lot(max_sell_qty, sell_pair.min_lot)
+    if q_sell_max <= 0:
+        return None
+
+    best_opp: ArbOpportunity | None = None
+    best_score = -1.0
+    attempts = 0
+    q_sell = q_sell_max
+    while q_sell > 0 and attempts < 6:
+        attempts += 1
+        vwap1 = vwap_for_quantity(sell_snap.usd_book.asks, q_sell)
+        vwap2 = vwap_for_quantity(sell_snap.ars_book.bids, q_sell)
+        if not vwap1 or not vwap2:
+            q_sell -= sell_pair.min_lot
+            continue
+        leg1, est1 = await _estimate_leg(
+            api,
+            OrderLeg(
+                symbol=sell_pair.usd_symbol,
+                side="buy",
+                quantity=q_sell,
+                limit_price=_limit_price(vwap1[1], "buy", config.max_slippage_bps),
+                currency="USD",
+                market_id=sell_pair.market_id,
+                settlement_term=sell_pair.settlement_term,
+            ),
+        )
+        if not est1.get("valid", True) or leg1.expected_net > usable_usd:
+            q_sell -= sell_pair.min_lot
+            continue
+        leg2, _ = await _estimate_leg(
+            api,
+            OrderLeg(
+                symbol=sell_pair.ars_symbol,
+                side="sell",
+                quantity=q_sell,
+                limit_price=_limit_price(vwap2[1], "sell", config.max_slippage_bps),
+                currency="ARS",
+                market_id=sell_pair.market_id,
+                settlement_term=sell_pair.settlement_term,
+            ),
+        )
+        ars_proceeds = leg2.expected_net
+        if ars_proceeds <= 0:
+            q_sell -= sell_pair.min_lot
+            continue
+        max_buy_qty = min(
+            max_depth_quantity(buy_snap.ars_book.asks),
+            max_depth_quantity(buy_snap.usd_book.bids),
+            ars_proceeds / (buy_snap.ars_book.best_ask * 1.005),
+        )
+        q_buy = _round_lot(max_buy_qty, buy_pair.min_lot)
+        while q_buy > 0:
+            vwap3 = vwap_for_quantity(buy_snap.ars_book.asks, q_buy)
+            vwap4 = vwap_for_quantity(buy_snap.usd_book.bids, q_buy)
+            if not vwap3 or not vwap4:
+                q_buy -= buy_pair.min_lot
+                continue
+            leg3, _ = await _estimate_leg(
+                api,
+                OrderLeg(
+                    symbol=buy_pair.ars_symbol,
+                    side="buy",
+                    quantity=q_buy,
+                    limit_price=_limit_price(vwap3[1], "buy", config.max_slippage_bps),
+                    currency="ARS",
+                    market_id=buy_pair.market_id,
+                    settlement_term=buy_pair.settlement_term,
+                ),
+            )
+            if leg3.expected_net <= ars_proceeds + 1e-6:
+                leg4, _ = await _estimate_leg(
+                    api,
+                    OrderLeg(
+                        symbol=buy_pair.usd_symbol,
+                        side="sell",
+                        quantity=q_buy,
+                        limit_price=_limit_price(vwap4[1], "sell", config.max_slippage_bps),
+                        currency="USD",
+                        market_id=buy_pair.market_id,
+                        settlement_term=buy_pair.settlement_term,
+                    ),
+                )
+                ars_residual = max(0.0, ars_proceeds - leg3.expected_net)
+                usd_profit = leg4.expected_net - leg1.expected_net
+                expected_profit_ars = usd_profit * buy_snap.buy_usd_fx + ars_residual
+                capital_ars = leg1.expected_net * buy_snap.buy_usd_fx
+                net_spread_bps = (expected_profit_ars / capital_ars) * 10_000.0
+                utilization = min(1.0, leg3.expected_net / ars_proceeds)
+                if net_spread_bps >= config.min_net_spread_bps and expected_profit_ars > 0:
+                    score = net_spread_bps * utilization
+                    if score > best_score:
+                        best_score = score
+                        best_opp = ArbOpportunity(
+                            mode="cycle_4leg_usd",
+                            buy_pair=buy_pair,
+                            sell_pair=sell_pair,
+                            buy_usd_fx=buy_snap.buy_usd_fx,
+                            sell_usd_fx=sell_snap.sell_usd_fx,
+                            gross_spread_bps=round(gross_spread_bps, 2),
+                            net_spread_bps=round(net_spread_bps, 2),
+                            expected_profit_ars=round(expected_profit_ars, 2),
+                            capital_ars=round(capital_ars, 2),
+                            legs=(leg1, leg2, leg3, leg4),
+                        )
+                break
+            q_buy -= buy_pair.min_lot
+        if best_opp is not None and (best_opp.legs[2].expected_net / ars_proceeds) >= 0.92:
+            break
+        q_sell -= sell_pair.min_lot
     return best_opp
 
 
@@ -427,5 +569,8 @@ async def find_opportunities(
                 opp_cyc = await _build_cycle_4leg(api, config, buy_snap, sell_snap, account, gross_spread_bps)
                 if opp_cyc:
                     opportunities.append(opp_cyc)
+                opp_usd = await _build_cycle_4leg_usd(api, config, buy_snap, sell_snap, account, gross_spread_bps)
+                if opp_usd:
+                    opportunities.append(opp_usd)
     opportunities.sort(key=lambda o: (o.net_spread_bps, o.expected_profit_ars), reverse=True)
     return opportunities

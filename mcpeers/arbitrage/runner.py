@@ -7,6 +7,7 @@ import anyio
 
 from mcpeers.arbitrage.executor import execute_opportunity
 from mcpeers.arbitrage.models import ArbConfig, ArbOpportunity, ExecutionReport, PairSnapshot
+from mcpeers.arbitrage.relval import find_relval_opportunities
 from mcpeers.arbitrage.scanner import AccountState, fetch_account_state, find_opportunities, scan_snapshots
 from mcpeers.iol.api import IOLApi
 
@@ -26,6 +27,8 @@ async def run_once(api: IOLApi, config: ArbConfig, *, cycle: int = 1) -> TickSum
     account = await fetch_account_state(api)
     snapshots = await scan_snapshots(api, config.pairs, fallback_qty=config.fallback_quote_qty)
     opportunities = await find_opportunities(api, config, snapshots, account)
+    if not opportunities and config.enable_layer2:
+        opportunities = await find_relval_opportunities(api, config, snapshots, account)
     report: ExecutionReport | None = None
     if opportunities:
         report = await execute_opportunity(api, opportunities[0], config)

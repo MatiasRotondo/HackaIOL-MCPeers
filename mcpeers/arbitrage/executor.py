@@ -176,7 +176,7 @@ async def execute_opportunity(
         )
 
     realized = None
-    if opportunity.mode == "cycle_4leg":
+    if opportunity.mode in ("cycle_4leg", "cycle_4leg_usd"):
         realized = round(ars_delta + usd_delta * opportunity.buy_usd_fx, 2)
     return ExecutionReport(
         opportunity=opportunity,
