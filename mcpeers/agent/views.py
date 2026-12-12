@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from typing import Any
 
@@ -24,11 +25,80 @@ def symbols(pedido: str, mandates: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(found))[:3]
 
 
+SPEC = {"type": "object", "additionalProperties": False,
+        "required": ["a_medida", "activos", "semanas", "tipo", "metrica", "juntos", "titulo"],
+        "properties": {"a_medida": {"type": "boolean"},
+                       "activos": {"type": "array", "items": {"type": "string"}},
+                       "semanas": {"type": "integer"}, "tipo": {"type": "string", "enum": ["linea", "barras"]},
+                       "metrica": {"type": "string", "enum": ["precio", "rendimiento_pct"]},
+                       "juntos": {"type": "boolean"}, "titulo": {"type": "string"}}}
+SPEC_SYSTEM = """\
+Convertís el pedido de un gráfico en una especificación. No calculás ni opinás: los números los calcula el código.
+- a_medida: true si la persona pide un gráfico con una forma concreta (tipo, período, comparación, métrica); false si
+  solo pide ver cómo viene algo en general.
+- activos: símbolos como cotizan en IOL (BCBA), en mayúsculas, máximo 4. semanas: el período pedido (3 meses = 13).
+- tipo: "barras" para comparar un valor por activo, "linea" para ver la evolución en el tiempo.
+- metrica: "rendimiento_pct" para variaciones o rendimientos, "precio" para precios.
+- juntos: true si pide verlos en un mismo gráfico. titulo: corto, en castellano, sin recomendar nada."""
+
+
+async def ask_spec(pedido: str, llm: Any = None) -> dict[str, Any] | None:
+    try:
+        from mcpeers.agent import interpreter
+
+        llm = llm or interpreter.client()
+        response = await llm.beta.messages.create(
+            model=interpreter.MODEL, max_tokens=1024, system=SPEC_SYSTEM,
+            messages=[{"role": "user", "content": pedido}],
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": SPEC}},
+            betas=interpreter.BETAS, fallbacks="default")
+        spec = json.loads("".join(b.text for b in response.content if b.type == "text"))
+    except Exception:
+        return None
+    spec["activos"] = [str(a).upper() for a in spec.get("activos") or [] if re.fullmatch(r"[A-Za-z0-9]{1,8}", str(a))][:4]
+    spec["semanas"] = min(max(int(spec.get("semanas") or 26), 1), 104)
+    return spec if spec.get("a_medida") and spec["activos"] else None
+
+
+async def custom(spec: dict[str, Any], day: dt.date, gateway: clients.Remote, user: str | None) -> dict[str, Any]:
+    s = Surface()
+    weeks, pct = spec["semanas"], spec["metrica"] == "rendimiento_pct"
+    data = {a: await _history(gateway, a, day, user, weeks) for a in spec["activos"]}
+    data = {a: b for a, b in data.items() if b}
+    if not data:
+        root = s.card(s.text(spec["titulo"], "h3"), s.text("No hay historia de precios para esos activos.", "caption"))
+        return {"a2ui": s.messages(root), "resumen": "Sin datos para graficar."}
+    change = {a: (b[-1][1] / b[0][1] - 1) * 100 if b[0][1] else 0.0 for a, b in data.items()}
+    period = f"{weeks} semanas"
+
+    def line(a: str) -> dict[str, Any]:
+        bars = data[a]
+        step = max(1, len(bars) // 60)
+        base = bars[0][1] or 1
+        return {"name": a, "points": [{"x": d.isoformat(), "y": round((v / base - 1) * 100 if pct else v, 2)}
+                                      for d, v in bars[::step]]}
+
+    if spec["tipo"] == "barras":
+        values = change if pct else {a: b[-1][1] for a, b in data.items()}
+        charts = [s.chart(spec["titulo"], [{"name": "valor", "points": [{"x": a, "y": round(v, 2)} for a, v in values.items()]}],
+                          "bar", "%" if pct else "")]
+    elif spec["juntos"]:
+        charts = [s.chart(spec["titulo"], [line(a) for a in data])]
+    else:
+        charts = [s.chart(f"{a}: {'rendimiento %' if pct else 'cierres'}", [line(a)]) for a in data]
+    metrics = s.row(*[s.metric(f"{a} · {period}", f"{change[a]:+.1f}%") for a in data])
+    root = s.column(s.text(spec["titulo"], "h2"), s.card(metrics, *charts),
+                    s.text(f"Últimas {period}, precios de cierre en BCBA. Datos de IOL a través del IOL Gateway. "
+                           "No es asesoramiento financiero (Ley 26.831 / CNV).", "caption"))
+    return {"a2ui": s.messages(root),
+            "resumen": spec["titulo"] + ": " + "; ".join(f"{a} {change[a]:+.1f}% en {period}" for a in data)}
+
+
 async def _history(gateway: clients.Remote, symbol: str, today: dt.date,
-                   user: str | None = None) -> list[tuple[dt.date, float]]:
+                   user: str | None = None, weeks: int = 26) -> list[tuple[dt.date, float]]:
     try:
         payload = await gateway.call("get_price_history", {"symbol": symbol, "market": "BCBA",
-                                                           "from_date": (today - dt.timedelta(weeks=26)).isoformat(),
+                                                           "from_date": (today - dt.timedelta(weeks=weeks)).isoformat(),
                                                            "to_date": today.isoformat()}, user=user)
     except Exception:
         return []
@@ -46,6 +116,9 @@ def _mandates_block(s: Surface, mandates: list[dict[str, Any]]) -> str:
 
 async def build(pedido: str, today: str, gateway: clients.Remote, user: str | None = None) -> dict[str, Any]:
     day = dt.date.fromisoformat(today)
+    spec = await ask_spec(pedido)
+    if spec:
+        return await custom(spec, day, gateway, user)
     listed = await gateway.call("mandatos_vigentes", {})
     mandates = listed.get("mandatos", []) if isinstance(listed, dict) else list(listed or [])
     if user:

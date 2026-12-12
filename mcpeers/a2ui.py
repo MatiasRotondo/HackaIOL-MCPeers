@@ -39,8 +39,8 @@ class Surface:
     def table(self, columns: list[str], rows: list[list[Any]]) -> str:
         return self.add("Table", columns=columns, rows=[[str(x) for x in r] for r in rows])
 
-    def chart(self, title: str, series: list[dict[str, Any]], kind: str = "line") -> str:
-        return self.add("Chart", kind=kind, title=title, series=series)
+    def chart(self, title: str, series: list[dict[str, Any]], kind: str = "line", unit: str = "") -> str:
+        return self.add("Chart", kind=kind, title=title, series=series, unit=unit)
 
     def button(self, label: str, action: str, primary: bool = False, **context: Any) -> str:
         return self.add("Button", child=self.text(label), primary=primary,

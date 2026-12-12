@@ -65,6 +65,12 @@
   button:disabled { opacity: .5; cursor: default; box-shadow: none; }
   .estado { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--fondo); font-weight: 600; color: var(--azul); }
   svg { width: 100%; height: auto; display: block; }
+  .bars { display: flex; align-items: flex-end; gap: 14px; height: 170px; padding: 8px 6px 0; background: #fff;
+          border: 1px solid var(--borde); border-radius: 12px; }
+  .bar-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; padding-bottom: 8px; }
+  .bar { width: 60%; max-width: 72px; border-radius: 8px 8px 3px 3px; background: var(--violeta); }
+  .bar.neg { background: var(--mal); } .bar.pos { background: var(--ok); }
+  .bar-v { font-weight: 750; color: var(--azul); font-size: 13px; } .bar-l { color: var(--suave); font-size: 12px; font-weight: 600; }
   .vacio { color: var(--suave); padding: 16px; }
 </style>
 </head>
@@ -101,7 +107,23 @@
   }
   function lit(v) { return v && typeof v === "object" ? (v.literalString ?? v.literalNumber ?? "") : (v ?? ""); }
 
+  function bars(p) {
+    const pts = ((p.series || [])[0]?.points || []).slice(0, 8), box = el("div", "col");
+    const top = Math.max(...pts.map(q => Math.abs(+q.y)), 0.0001), row = el("div", "bars");
+    if (p.title) box.appendChild(el("p", "h4", p.title));
+    pts.forEach(q => {
+      const v = +q.y, item = el("div", "bar-item"), bar = el("div", "bar " + (v < 0 ? "neg" : "pos"));
+      bar.style.height = Math.max(3, Math.abs(v) / top * 110) + "px";
+      item.appendChild(el("div", "bar-v", (v > 0 ? "+" : "") + v.toLocaleString("es-AR", { maximumFractionDigits: 1 }) + (p.unit || "")));
+      item.appendChild(bar); item.appendChild(el("div", "bar-l", String(q.x)));
+      row.appendChild(item);
+    });
+    box.appendChild(row);
+    return box;
+  }
+
   function chart(p) {
+    if (p.kind === "bar") return bars(p);
     const series = (p.series || []).slice(0, 4), W = 560, H = 200, pad = 28;
     const pts = series.flatMap(s => s.points || []);
     if (!pts.length) return el("div", "caption", "Sin datos para graficar.");
