@@ -73,6 +73,53 @@ make probar URL=http://127.0.0.1:8765/mcp
 
 Tiene que mostrar las 8 tools, el saldo de la cuenta simulada, una cotización y una orden validada, cada línea con ✅. Sin `URL`, `make probar` levanta el mock en el mismo proceso y no hace falta el paso 3.
 
+**5. Levantar el IOL Gateway**
+
+```bash
+make reloj HORA=2026-12-14T11:05:00   # el demo transcurre un lunes a las 11:05 (el sábado no hay mercado)
+make gateway                          # http://127.0.0.1:8766/mcp
+```
+
+El Gateway se conecta solo al mock (en el mismo proceso) y expone las tools de IOL más las suyas. Cada llamada pasa por las reglas antes de llegar a IOL.
+
+**6. Verificar el Gateway**
+
+En otra terminal:
+
+```bash
+make probar-gateway URL=http://127.0.0.1:8766/mcp
+```
+
+Tiene que mostrar, con ✅: que las lecturas pasan, que 1 SPY se permite, que 2 SPY piden aprobación, que 20 SPY se bloquean por los topes y que `accept_ddjj` está bloqueada.
+
+**7. Conectarlo a Claude Desktop**
+
+Claude Desktop necesita una URL HTTPS. Con un túnel (por ejemplo, [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)):
+
+```bash
+cloudflared tunnel --url http://127.0.0.1:8766      # anotá el dominio que te da
+make gateway PUBLICO=<dominio-del-túnel>            # el Gateway acepta ese dominio
+```
+
+En Claude Desktop: **Settings → Connectors → Add custom connector** con `https://<dominio-del-túnel>/mcp`. Probá pedirle *"Comprá 2 SPY"*: el Gateway te muestra un formulario para aprobarla, que Claude no puede responder por vos.
+
+## Las reglas
+
+Viven en [`mcpeers/gateway/reglas.cedar`](mcpeers/gateway/reglas.cedar), escritas en Cedar. Cada una lleva un `@id` y un `@reason`, que es lo que se le explica a la persona. Se evalúan **fuera del modelo de IA** y, si algo falla, la respuesta es *deny*.
+
+| Regla | Qué hace | Resultado |
+|---|---|---|
+| `lecturas` | Consultas (saldo, cartera, cotizaciones, validaciones) | allow |
+| `activos_permitidos` | Solo se operan los activos que la persona permitió | deny |
+| `tope_por_orden` / `tope_diario` | Topes de monto por orden ($500.000) y por día ($1.000.000) | deny |
+| `horario` | Solo de lunes a viernes de 11 a 17 | deny |
+| `cooldown` | 10 minutos entre órdenes: frena los loops de un agente | deny |
+| `aprobacion_humana` | Las órdenes de más de $100.000 piden la aprobación de la persona | ask |
+| `aprobar_otras_operaciones` | Cancelar órdenes, cauciones, FCI y stop loss piden aprobación | ask |
+| `ddjj` | `accept_ddjj` tiene efecto legal: nunca | deny |
+
+Los montos son `[ILUSTRATIVO]` y se cambian en `state/parametros.json`. Cada decisión queda en un **audit log encadenado por hash** (`make audit` lo verifica).
+
 ## Comandos
 
 | Comando | Qué hace |
@@ -81,15 +128,23 @@ Tiene que mostrar las 8 tools, el saldo de la cuenta simulada, una cotización y
 | `make setup` | Instala todo y crea `.env` |
 | `make mock` | Levanta el mock del MCP de IOL en el puerto 8765 |
 | `make probar [URL=…]` | Verifica que el mock responde |
+| `make gateway [PUBLICO=…]` | Levanta el IOL Gateway en el puerto 8766 |
+| `make probar-gateway [URL=…]` | Verifica las reglas del Gateway |
+| `make reloj [HORA=…]` | Fija el reloj del demo (sin `HORA`, vuelve a la hora real) |
+| `make reglas` | Muestra los parámetros y las reglas |
+| `make audit` | Verifica el audit log y muestra las últimas decisiones |
+| `make pendientes` | Lista los pedidos que esperan aprobación |
 
 ## Qué hay en el repo
 
 | Carpeta o archivo | Qué es |
 |---|---|
+| `mcpeers/gateway/` | El IOL Gateway: reglas Cedar (`reglas.cedar`, `policy.py`), contexto de cada orden, aprobaciones con código de un uso, audit log y el servidor MCP (`server.py`) |
 | `mcpeers/mock/` | Mock del MCP de IOL: saldo, cartera, cotización, historial, validar y colocar órdenes (simuladas) |
 | `mcpeers/guard/` | Guard para Claude Code: bloquea las órdenes contra la cuenta real mientras desarrollamos |
 | `docs/` | Arquitectura y decisiones |
-| `.mcp.json` | Servidores MCP para Claude Code: el mock (`iol-mock`) y el real (`iol`, en *Solo lectura*) |
+| `.mcp.json` | Servidores MCP para Claude Code: el Gateway (`iol-gateway`), el mock (`iol-mock`) y el real (`iol`, en *Solo lectura*) |
+| `state/` | Estado local del Gateway: audit log, pedidos, reloj del demo y parámetros (no se commitea) |
 | `AGENTS.md` / `CLAUDE.md` | Contexto y reglas para los agentes de código del equipo |
 
 ## Problemas comunes
@@ -99,6 +154,8 @@ Tiene que mostrar las 8 tools, el saldo de la cuenta simulada, una cotización y
 | `uv: command not found` | Instalá uv con el comando de arriba y abrí una terminal nueva |
 | `address already in use` al correr `make mock` | Ya hay algo en el puerto 8765: cerralo o corré `uv run python -m mcpeers.mock.server --port 8770` |
 | `make probar` falla con `URL=…` | Revisá que `make mock` siga corriendo en otra terminal |
+| Una orden queda bloqueada por `horario` | Fijá el reloj del demo: `make reloj HORA=2026-12-14T11:05:00` |
+| Claude Desktop no conecta al Gateway | Revisá que `make gateway` tenga `PUBLICO=` con el dominio del túnel y que la URL termine en `/mcp` |
 
 ## Seguridad
 

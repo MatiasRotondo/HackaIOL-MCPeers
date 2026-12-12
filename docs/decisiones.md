@@ -8,3 +8,5 @@
 | 4 | **El Gateway es la única puerta** a IOL y a la persona; el agente queda detrás | Las reglas viven fuera del LLM y no se pueden saltear |
 | 5 | **Policies en Cedar**, fail-closed | Deterministas, legibles y con el motivo de cada decisión |
 | 6 | **El agente usa Claude Sonnet 5.5** | Buen balance entre costo y capacidad para interpretar pedidos y usar tools |
+| 7 | **El "ask" se modela en Cedar** con reglas `forbid` marcadas `@nivel("ask")` que dejan de aplicar cuando `context.aprobada` es verdadero | Cedar solo decide allow o deny; así las tres respuestas salen de un solo archivo de reglas |
+| 8 | **La aprobación es por elicitation**, con *input required* (MCP 2026-07-28) y respaldo clásico | Es un formulario que muestra el cliente y responde la persona: el modelo no lo puede contestar |
