@@ -84,6 +84,7 @@ El Gateway es servidor OAuth para Claude Desktop y cliente OAuth de IOL (diseño
 make config KEY=IOL_TARGET VALUE=real
 make config KEY=ACCESS VALUE=oauth       # Caddy reenvía todas las rutas al Gateway
 make config KEY=IOL_LIVE VALUE=1         # SOLO con el OK explícito del equipo: habilita órdenes en la cuenta de prueba
+make config KEY=GATEWAY_RESPETAR_HORARIO VALUE=0   # el sábado del demo no hay mercado: sin esto, la regla horario bloquea toda orden
 make deploy
 ```
 

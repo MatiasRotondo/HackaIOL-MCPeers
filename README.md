@@ -123,7 +123,7 @@ Viven en [`mcpeers/gateway/reglas.cedar`](mcpeers/gateway/reglas.cedar). Cada un
 | `lecturas` | Consultas: saldo, cartera, cotizaciones, validaciones | ✅ allow |
 | `activos_permitidos` | Solo se operan los activos que permitiste | 🛑 deny |
 | `tope_por_orden` / `tope_diario` | Hasta $500.000 por orden y $1.000.000 por día `[ILUSTRATIVO]` | 🛑 deny |
-| `horario` | Solo de lunes a viernes de 11 a 17. Se puede desactivar con el parámetro `respetar_horario` (en el deploy del demo está desactivada: hoy es sábado) | 🛑 deny |
+| `horario` | Solo de lunes a viernes de 11 a 17. Se puede desactivar con el parámetro `respetar_horario` (en el deploy del demo se desactiva con `GATEWAY_RESPETAR_HORARIO=0`, porque hoy es sábado) | 🛑 deny |
 | `cooldown` | 10 minutos entre órdenes: frena los loops de un agente | 🛑 deny |
 | `aprobacion_humana` | Órdenes de más de $100.000; con la cuenta de IOL, todas | ✋ ask |
 | `aprobar_otras_operaciones` | Cancelar órdenes, cauciones, FCI y stop loss | ✋ ask |
