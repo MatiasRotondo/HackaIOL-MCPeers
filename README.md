@@ -114,6 +114,30 @@ Tests unitarios y end-to-end (12 tests):
 uv run python -m unittest discover -s tests -v
 ```
 
+## El agente de inversiones
+
+Vive en [`mcpeers/agent/`](mcpeers/agent/). Corre 24/7 detrás del Gateway: cada `AGENT_EVERY` segundos pide los mandatos firmados, los evalúa con el MCP de inversiones (a lo sumo una vez por día) y, si se cumplen, le pide la orden al Gateway o le avisa a la persona. Además expone A2A en `:8768` para interpretar pedidos con Claude Sonnet 5.5. No tiene acceso a IOL. El contrato completo está en [`docs/contrato-agente.md`](docs/contrato-agente.md).
+
+**Requisitos:** `make setup`, y en `.env`: `ANTHROPIC_API_KEY`, `GATEWAY_AGENT_TOKEN` (cualquier texto largo, el mismo que use el Gateway), `GATEWAY_URL` e `INVERSIONES_URL` (ya vienen con los valores locales).
+
+**Correrlo solo, con stubs del Gateway y del MCP de inversiones:**
+
+```bash
+make agente-stubs          # terminal 1: Gateway e inversiones de mentira en :8766 y :8769
+make agente CADA=5         # terminal 2: agente con ciclo cada 5 segundos
+```
+
+**Verificar que anda:**
+
+```bash
+curl -s localhost:8768/.well-known/agent-card.json                       # la Agent Card, sin token
+curl -s -XPOST localhost:8768/ -H "Authorization: Bearer $GATEWAY_AGENT_TOKEN" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"parts":[{"data":{}}],"metadata":{"skill":"evaluar_ahora"}}}}'
+uv run python -m pytest tests/test_agent.py                              # tests
+```
+
+La primera llamada devuelve la tarjeta con los skills; la segunda, una `Task` en `TASK_STATE_COMPLETED` con lo que evaluó; sin el header `Authorization`, un error JSON-RPC. En la terminal del agente aparece una línea por cada estrategia evaluada. `interpretar_estrategia` necesita `ANTHROPIC_API_KEY` y `generar_vista` todavía devuelve `TASK_STATE_FAILED` ("todavía no", etapa 2).
+
 ## Las reglas
 
 Viven en [`mcpeers/gateway/reglas.cedar`](mcpeers/gateway/reglas.cedar). Cada una tiene un `@id` y un `@reason`, que es lo que te explica el asistente. Si algo falla al evaluarlas, la respuesta es *deny*.

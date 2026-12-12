@@ -1,6 +1,6 @@
 PY := uv run --quiet python
 
-.PHONY: help setup mock probar gateway probar-gateway reloj horario reglas audit pendientes mise mcp-inspector conexion arbitraje arbitraje-demo arbitraje-probe
+.PHONY: help setup mock probar gateway probar-gateway reloj horario reglas audit pendientes mise mcp-inspector conexion arbitraje arbitraje-demo arbitraje-probe agente agente-stubs
 
 help: ## Lista los comandos
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -60,3 +60,9 @@ arbitraje-demo: ## Corre el PoC de arbitraje MEP contra un mock in-process con d
 
 arbitraje-probe: ## Diagnóstico de solo lectura del simulador (saldos, comisiones, depth y T0/T1)
 	$(PY) -m mcpeers.arbitrage --target $(or $(TARGET),mock) --probe
+
+agente: ## Agente de inversiones: A2A en :8768 y ciclo cada CADA segundos (requiere GATEWAY_AGENT_TOKEN en .env)
+	set -a; [ -f .env ] && . ./.env; set +a; $(PY) -m mcpeers.agent --every $(or $(CADA),60)
+
+agente-stubs: ## Gateway y MCP de inversiones de mentira en :8766 y :8769, para probar el agente solo
+	$(PY) -m mcpeers.agent.stubs

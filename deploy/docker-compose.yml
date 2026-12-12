@@ -39,6 +39,21 @@ services:
       retries: 3
       start_period: 30s
 
+  agent:
+    <<: *hardening
+    image: ${IMAGE}
+    command: ["python", "-m", "mcpeers.agent", "--host", "0.0.0.0"]
+    env_file: .env
+    environment:
+      GATEWAY_STATE: /data
+      GATEWAY_URL: http://gateway:8766/mcp
+      INVERSIONES_URL: http://inversiones:8769/mcp
+      AGENT_EVERY: ${AGENT_EVERY:-60}
+    volumes:
+      - agent:/data
+    mem_limit: 384m
+    logging: *logging
+
   worker:
     <<: *hardening
     image: ${IMAGE}
@@ -74,6 +89,7 @@ services:
 
 volumes:
   state:
+  agent:
   worker:
   caddy_data:
   caddy_config:

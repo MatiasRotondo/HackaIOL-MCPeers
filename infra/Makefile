@@ -28,8 +28,8 @@ bootstrap: ## Crea el bucket del estado de Terraform (privado, cifrado, versiona
 init: ## Inicializa Terraform con el estado en S3
 	terraform init -input=false -reconfigure -backend-config="bucket=$(BUCKET)" -backend-config="profile=$(PROFILE)"
 
-secrets: ## Genera MCP_TOKEN y GATEWAY_SECRET_KEY si no existen, y carga ANTHROPIC_API_KEY si está en ../.env
-	@for p in MCP_TOKEN GATEWAY_SECRET_KEY; do \
+secrets: ## Genera MCP_TOKEN, GATEWAY_SECRET_KEY y GATEWAY_AGENT_TOKEN si no existen, y carga ANTHROPIC_API_KEY si está en ../.env
+	@for p in MCP_TOKEN GATEWAY_SECRET_KEY GATEWAY_AGENT_TOKEN; do \
 		$(AWS) ssm get-parameter --name /mcpeers/$$p >/dev/null 2>&1 || \
 		$(AWS) ssm put-parameter --name /mcpeers/$$p --type SecureString --value "$$(openssl rand -hex 32)" >/dev/null; \
 		$(AWS) ssm add-tags-to-resource --resource-type Parameter --resource-id /mcpeers/$$p --tags $(TAGS); \
