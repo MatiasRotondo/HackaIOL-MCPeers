@@ -11,7 +11,7 @@ SIGNATURES = "firmas.json"
 MANDATES = "mandatos.json"
 NOTICES = "avisos.json"
 
-PERSON = {"origen": "persona", "mandato_firmado": False, "mandato_vencido": False, "mandato_activos": [],
+PERSON = {"origen": "persona", "mandato_id": "", "mandato_firmado": False, "mandato_vencido": False, "mandato_activos": [],
           "mandato_tope_orden": 0, "mandato_tope_diario": 0, "mandato_monto_dia": 0, "mandato_autonomo": False,
           "mandato_solo_limite": False, "es_limite": False}
 
@@ -102,7 +102,7 @@ def context(mandate: dict[str, Any] | None, args: dict[str, Any], today: dt.date
         return {**PERSON, "origen": "estrategia"}
     m = mandate["estrategia"]["mandato"]
     spent = sum(float(e.get("monto_ars") or 0) for e in audit.orders_today(today) if e.get("mandato") == mandate["mandato_id"])
-    return {"origen": "estrategia", "mandato_firmado": mandate["estado"] == "activo"
+    return {"origen": "estrategia", "mandato_id": mandate["mandato_id"], "mandato_firmado": mandate["estado"] == "activo"
             and mandate["huella"] == st.digest(mandate["estrategia"]),
             "mandato_vencido": expired(mandate, today), "mandato_activos": [a.upper() for a in m["activos"]],
             "mandato_tope_orden": int(m["tope_orden_ars"]), "mandato_tope_diario": int(m["tope_diario_ars"]),
