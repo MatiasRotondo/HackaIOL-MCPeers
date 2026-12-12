@@ -67,8 +67,11 @@ def resolve_signature(fid: str, decision: str, code: str | None, channel: str) -
     return mandate
 
 
+DELETED = "borrado"
+
+
 def all_() -> dict[str, dict[str, Any]]:
-    return {k: v for k, v in state.read(MANDATES, {}).items() if state.visible(v)}
+    return {k: v for k, v in state.read(MANDATES, {}).items() if state.visible(v) and v["estado"] != DELETED}
 
 
 def get(mid: str) -> dict[str, Any] | None:
@@ -96,6 +99,19 @@ def pause(ids: list[str]) -> list[str]:
     done = _update(MANDATES, change)
     for i in done:
         audit.record("mandato_pausado", mandato=i)
+    return done
+
+
+def delete(ids: list[str]) -> list[str]:
+    def change(data: dict[str, Any]) -> list[str]:
+        done = [i for i in ids if i in data and data[i]["estado"] != DELETED and state.visible(data[i])]
+        for i in done:
+            data[i]["estado"] = DELETED
+        return done
+
+    done = _update(MANDATES, change)
+    for i in done:
+        audit.record("mandato_borrado", mandato=i)
     return done
 
 

@@ -86,7 +86,8 @@
     rechazar_firma: ["decidir_firma", c => ({ firma_id: c.firma_id, decision: "rechazar" }), "firma_id"],
     aprobar: ["decidir_pedido", c => ({ pedido: c.pedido, decision: "aprobar" }), "pedido"],
     rechazar_pedido: ["decidir_pedido", c => ({ pedido: c.pedido, decision: "rechazar" }), "pedido"],
-    pausar: ["pausar_estrategia", c => ({ mandato_id: c.mandato_id }), null]
+    pausar: ["pausar_estrategia", c => ({ mandato_id: c.mandato_id }), null],
+    borrar: ["borrar_estrategia", c => ({ mandato_id: c.mandato_id }), null]
   };
   let nextId = 1, codes = {};
   const pending = new Map();

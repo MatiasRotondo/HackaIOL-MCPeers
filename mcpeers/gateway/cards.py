@@ -133,7 +133,8 @@ def strategies(mandates: dict[str, dict[str, Any]], sigs: dict[str, dict[str, An
                   s.badge("autónoma" if m["autonoma"] else "manual", "alerta" if m["autonoma"] else "neutral")),
             s.text(f"«{m['pedido']}»", "caption"),
             _mandate_table(s, m["estrategia"]),
-            s.button("Pausar", "pausar", mandato_id=mid) if active else "",
+            s.row(s.button("Pausar", "pausar", mandato_id=mid) if active else "",
+                  s.button("Borrar", "borrar", mandato_id=mid)),
         ))
     for fid, f in sigs.items():
         blocks.append(s.card(s.row(s.text(f["estrategia"].get("nombre") or fid, "h3"), s.badge("espera firma", "alerta")),

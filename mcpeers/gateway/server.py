@@ -104,6 +104,11 @@ OWN_TOOLS = [
     types.Tool(name="pausar_estrategia", input_schema={**_EMPTY, "properties": {"mandato_id": {"type": "string"}},
                                                        "required": ["mandato_id"]},
                description="Pausa una estrategia: el agente deja de operar con ese mandato."),
+    types.Tool(name="borrar_estrategia", input_schema={**_EMPTY, "properties": {"mandato_id": {"type": "string"}},
+                                                       "required": ["mandato_id"]},
+               description="Borra una estrategia (activa o pausada): el mandato deja de existir, el agente ya no puede "
+                           "operar con él y no aparece más en la lista. No se puede deshacer: para volver a tenerla hay "
+                           "que crearla y firmarla de nuevo. El mandato_id sale de la tool estrategias."),
     types.Tool(name="pausar_todo", input_schema=_EMPTY, description="Botón de pánico: pausa todas las estrategias."),
     types.Tool(name="evaluar_estrategias", input_schema=_EMPTY,
                description="Le pide al agente (por A2A) que evalúe ya las estrategias firmadas."),
@@ -549,6 +554,10 @@ class Gateway:
         if name == "pausar_estrategia":
             done = mandates.pause([str(args.get("mandato_id", ""))])
             return text(f"⏸️ Pausada: {done[0]}." if done else "No había un mandato activo con ese id.", error=not done)
+        if name == "borrar_estrategia":
+            done = mandates.delete([str(args.get("mandato_id", ""))])
+            return text(f"🗑️ Borrada: {done[0]}. El agente ya no puede operar con ese mandato."
+                        if done else "No había una estrategia con ese id.", error=not done)
         if name == "pausar_todo":
             done = mandates.pause([m["mandato_id"] for m in mandates.all_().values()])
             return text(f"⏸️ Pausé {len(done)} estrategias: {', '.join(done) or 'ninguna estaba activa'}.")
