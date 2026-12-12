@@ -1,11 +1,13 @@
 # Guion del demo (3 minutos)
 
+> ⚠️ **La cuenta de prueba no tiene pesos disponibles** (está toda invertida: quedan unos $950). IOL rechaza cualquier compra por saldo insuficiente, así que el demo se hace con **ventas** de algo que la cuenta ya tiene (MELI). Verificado el 12/12 a las 16:35: IOL valida la venta de 1 MELI, y MELI está por debajo de su media de 10 semanas.
+
 **Antes de subir:** chat nuevo en Claude Desktop con el conector del Gateway conectado, Telegram abierto con @hackaiol_bot en el celular y *"Pausá todo"* para arrancar limpio.
 
 | Tiempo | Qué se dice | Qué se hace |
 |---|---|---|
 | 0:00–0:20 | "Los agentes de IA ya pueden operar tu cuenta de IOL. El problema: ¿quién les pone los límites? Nosotros construimos el **IOL Gateway**: un MCP que se pone delante de IOL con tus reglas, fuera de la IA." | Diagrama de arquitectura del README |
-| 0:20–0:50 | "Le pido una estrategia en mis palabras." | *"Creá una estrategia manual que compre 1 GGAL si está por debajo de su media de 10 semanas, tope $20.000 por orden"* → aparece la **tarjeta**: lo que pedí vs. lo que entendió el agente, y el mandato |
+| 0:20–0:50 | "Le pido una estrategia en mis palabras." | *"Creá una estrategia manual que venda 1 MELI si MELI está por debajo de su media de 10 semanas, tope $30.000 por orden, hasta marzo"* → aparece la **tarjeta**: lo que pedí vs. lo que entendió el agente, y el mandato |
 | 0:50–1:10 | "Si el agente entendió otra cosa, lo veo antes de firmar. El botón solo lo puedo apretar yo: Claude no puede firmar por mí." | **Firmar** en la tarjeta → "Estrategia firmada, mandato m-…" |
 | 1:10–1:40 | "El agente vigila 24/7. Cuando se cumple, pide la orden… y como es manual, me llega al celular aunque no tenga Claude abierto." | *"Evaluá mis estrategias ahora"* → llega a **Telegram** → **Aprobar** desde el celular → ✅ ejecutada en la cuenta de prueba |
 | 1:40–2:05 | "Si la firmo como autónoma, opera sola, pero nunca fuera de lo que firmé." | *"Comprá 1.000 GGAL"* → 🛑 bloqueada por el tope, con el motivo de la regla Cedar |
