@@ -46,7 +46,7 @@ def resolve_signature(fid: str, decision: str, code: str | None, channel: str) -
         record = data.get(fid)
         if not record or record["estado"] != "pendiente" or not state.visible(record):
             raise KeyError(f"No hay una estrategia esperando firma con id {fid}.")
-        if code is not None and not secrets.compare_digest(code, record["codigo"]):
+        if code is not None and not secrets.compare_digest(code.encode(), record["codigo"].encode()):
             raise KeyError("El código de firma no es válido.")
         record.update(estado="firmada" if decision == "firmar" else "rechazada", codigo=secrets.token_urlsafe(16),
                       resuelto=state.now().isoformat(timespec="seconds"), canal=channel)
@@ -78,7 +78,7 @@ def get(mid: str) -> dict[str, Any] | None:
 def expired(mandate: dict[str, Any], today: dt.date) -> bool:
     try:
         return dt.date.fromisoformat(mandate["vence"]) < today
-    except ValueError:
+    except (ValueError, TypeError):
         return True
 
 

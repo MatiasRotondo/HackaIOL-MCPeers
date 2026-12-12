@@ -52,7 +52,7 @@ def resolve(pid: str, decision: str, code: str | None, channel: str) -> dict[str
         p = data.get(pid)
         if not p or p["estado"] != "pendiente" or not state.visible(p):
             raise KeyError(f"No hay un pedido pendiente con id {pid}.")
-        if code is not None and not secrets.compare_digest(code, p["codigo"]):
+        if code is not None and not secrets.compare_digest(code.encode(), p["codigo"].encode()):
             raise KeyError("El código de aprobación no es válido.")
         p.update(estado="aprobado" if decision == "aprobar" else "rechazado", codigo=secrets.token_urlsafe(16),
                  resuelto=state.now().isoformat(timespec="seconds"), canal=channel)

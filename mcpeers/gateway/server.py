@@ -298,7 +298,10 @@ class Gateway:
         if decision.action == "deny":
             return cards.receipt("Orden bloqueada por tus reglas", [decision.reason], "mal")
         if self.pool.is_live:
-            check = await self.upstream.call("validate_order", order)
+            try:
+                check = await self.upstream.call("validate_order", order)
+            except Exception as exc:
+                return cards.receipt("No pude validar la orden con IOL", [str(exc)[:200]], "mal")
             raw = raw_of(check)
             if check.is_error or not (raw.get("result") or raw).get("validation_id"):
                 return cards.receipt("IOL no aceptaría esta orden", [iol_messages(raw)], "mal")
@@ -321,6 +324,8 @@ class Gateway:
         approval = requests.approved_for(tool, args, who)
         if approval:
             requests.consume(approval)
+        elif ctx.get("aprobada"):
+            return text("🛑 Esa aprobación ya se usó: no se ejecutó de nuevo.", error=True)
         if tool == "place_order" and not args.get("validation_id"):
             body = {k: v for k, v in args.items() if v is not None}
             check = await self.upstream.call("validate_order", body)
@@ -373,6 +378,7 @@ class Gateway:
         mandate = mandates.get(record["mandato"]) if record.get("mandato") else None
         decision, ctx = await self.decide(tool, args, who, mandate)
         if decision.action != "allow":
+            requests.consume(pid)
             return text(f"🛑 Aprobado, pero las reglas lo bloquean igual: {decision.reason}", {"pedido": pid}, True)
         result = await self.execute(tool, args, who, ctx, record.get("mandato"))
         result.content.insert(0, types.TextContent(type="text", text=f"✅ Pedido {pid} aprobado por la persona. "))
@@ -411,7 +417,7 @@ class Gateway:
         p = requests.get(pid)
         if not p or p["estado"] != "pendiente":
             return cards.receipt("No se pudo registrar", [f"No hay un pedido pendiente con id {pid}."], "mal", True)
-        if not secrets.compare_digest(str(args.get("codigo", "")), p["codigo"]):
+        if not secrets.compare_digest(str(args.get("codigo", "")).encode(), p["codigo"].encode()):
             return cards.receipt("No se pudo registrar", ["El código de aprobación no es válido."], "mal", True)
         result = await self.settle(pid, "aprobar" if answer == "aprobar" else "rechazar", p["tool"], p["args"],
                                    p["principal"], "tarjeta")
@@ -429,7 +435,8 @@ class Gateway:
 
     async def show_view(self, pedido: str) -> Any:
         try:
-            task = await agent_link.send("generar_vista", {"pedido": pedido, "hoy": state.now().date().isoformat()})
+            task = await agent_link.send("generar_vista", {"pedido": pedido, "hoy": state.now().date().isoformat(),
+                                                           "usuario": state.CURRENT_USER.get()})
         except agent_link.AgentUnavailable as exc:
             return text(f"🔌 {exc}", error=True)
         if not agent_link.completed(task):
@@ -488,12 +495,18 @@ class Gateway:
     async def own(self, name: str, args: dict[str, Any], who: str, asker: Asker) -> Any:
         if name == "consultar_reglas":
             today = audit.orders_today(state.now().date())
-            return as_json({**policy.summary(), "operado_hoy_ars": sum(float(e.get("monto_ars") or 0) for e in today),
+            real = [{"id": "cuenta_real", "nivel": "ask", "motivo": "Con una cuenta de IOL, toda operación necesita tu "
+                     "aprobación, salvo las de una estrategia autónoma dentro de su mandato."}] if self.pool.kind == "real" else []
+            summary = policy.summary()
+            return as_json({**summary, "reglas": summary["reglas"] + real, "operado_hoy_ars": sum(float(e.get("monto_ars") or 0) for e in today),
                             "pendientes": len(requests.pending()), "reloj": state.now().isoformat(timespec="minutes")})
         if name == "preparar_orden":
             return await self.prepare(args, who)
         if name == "simular_orden":
-            ctx = await context.build(self.upstream, "place_order", args, who)
+            try:
+                ctx = await context.build(self.upstream, "place_order", args, who)
+            except Exception as exc:
+                return text(f"No pude simular la orden: {exc}", error=True)
             d = self.guard("place_order", policy.evaluate(who, "place_order", ctx), ctx)
             return as_json({"decision": d.action, "motivo": d.reason, "monto_ars": ctx.get("monto_ars")})
         if name == "revisar_pendientes":
@@ -548,7 +561,7 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
     async def list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
         try:
             tools = [mark_ui(t) for t in await gw.upstream.tools() if t.name not in HIDDEN | UNLISTED]
-        except iol_link.NotLinked:
+        except Exception:
             tools = []
         extra = AGENT_TOOLS if principal(ctx, params, gw.pool.is_live) == AGENT else []
         return types.ListToolsResult(tools=tools + OWN_TOOLS + APP_TOOLS + extra)
@@ -579,6 +592,8 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
         if name in HIDDEN:
             reason = ("tiene efecto legal" if name == "accept_ddjj" else "cambia el modo de acceso a tu cuenta de IOL")
             return text(f"🛑 {name} {reason}: ningún agente la llama nunca.", error=True)
+        if name in UNLISTED and who != AGENT:
+            return await gw.prepare(args, who)
         try:
             result = await gw.call(name, args, who, asker)
         except iol_link.NotLinked as exc:
@@ -730,7 +745,8 @@ def main(argv: list[str]) -> None:
 
     upstream = Upstream()
     print(f"[iol-gateway] http://{a.host}:{a.port}/mcp · IOL: {upstream.describe()}", file=sys.stderr)
-    app = server.streamable_http_app(transport_security=security(a.public_host), **oauth_settings(upstream))
+    app = server.streamable_http_app(transport_security=security(a.public_host), stateless_http=True,
+                                     **oauth_settings(upstream))
     if os.environ.get("GATEWAY_TRACE", "1") == "1":
         app = traced(app)
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning", proxy_headers=True, forwarded_allow_ips="*")

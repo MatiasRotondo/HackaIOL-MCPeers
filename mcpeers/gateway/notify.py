@@ -81,7 +81,7 @@ async def notice(mid: str, reasons: list[str]) -> None:
 
 
 def _code_ok(stored: str | None, given: str) -> bool:
-    return bool(stored) and secrets.compare_digest(stored[:20], given)
+    return bool(stored) and secrets.compare_digest(stored[:20].encode(), given.encode())
 
 
 async def _handle(update: dict[str, Any], settle: Settle) -> None:
