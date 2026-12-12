@@ -124,3 +124,24 @@ async def poll(settle: Settle) -> None:
             except Exception as exc:
                 print(f"[notify] no pude procesar un botón: {exc}", file=sys.stderr)
             state.write(OFFSET, {"offset": update["update_id"] + 1})
+
+
+async def link(wait: float = 180) -> str:
+    if not os.environ.get("TELEGRAM_BOT_TOKEN"):
+        raise RuntimeError("Falta TELEGRAM_BOT_TOKEN: creá un bot con @BotFather y ponelo en el .env.")
+    code = secrets.token_hex(3)
+    me = await _api("getMe", {})
+    print(f"Mandale a @{me['username']} este mensaje: /start {code}", file=sys.stderr)
+    offset = 0
+    with anyio.fail_after(wait):
+        while True:
+            updates = await _api("getUpdates", {"offset": offset, "timeout": 20, "allowed_updates": ["message"]}, 20)
+            for update in updates:
+                offset = update["update_id"] + 1
+                message = update.get("message") or {}
+                if (message.get("text") or "").strip() == f"/start {code}":
+                    chat = str(message["chat"]["id"])
+                    os.environ["TELEGRAM_CHAT_ID"] = chat
+                    await _send("✅ Listo: acá te van a llegar las aprobaciones del IOL Gateway.")
+                    await _api("getUpdates", {"offset": offset, "timeout": 0})
+                    return chat
