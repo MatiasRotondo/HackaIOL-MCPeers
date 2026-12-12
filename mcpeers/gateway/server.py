@@ -449,7 +449,7 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
 def security(public_host: str | None) -> Any:
     from mcp.server.transport_security import TransportSecuritySettings
 
-    hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*"] + ([public_host] if public_host else [])
+    hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*", "gateway:*"] + ([public_host] if public_host else [])
     origins = ["http://127.0.0.1:*", "http://localhost:*"] + ([f"https://{public_host}"] if public_host else [])
     return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins)
 
