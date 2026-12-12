@@ -71,6 +71,16 @@ Claude no tiene que armar gráficos ni artifacts propios: solo comenta la tarjet
 | *"Pausá todo"* | Todas las estrategias quedan pausadas; el agente ya no puede operar con ellas |
 | *"Verificá el audit log"* | La cadena íntegra y las últimas decisiones: quién pidió qué, qué regla aplicó, quién aprobó y por qué canal |
 
+## Limitaciones conocidas
+
+| Qué | Detalle |
+|---|---|
+| Telegram es un solo chat | Las órdenes y firmas de todos los usuarios llegan al chat configurado en `TELEGRAM_CHAT_ID`. Para el demo hay un solo usuario operando |
+| Reglas y topes compartidos | `parametros.json` es el mismo para todos los usuarios del Gateway |
+| Reconectar con el mismo usuario | Si quitás y volvés a agregar el conector, el usuario figura como conectado: corré `make desconectar USUARIO=<usuario>` (en el servidor) y volvé a conectar |
+| Cooldown de 10 minutos | Dos órdenes seguidas tuyas: la segunda queda bloqueada por `cooldown`. Cada estrategia tiene el suyo |
+| Permisos de claude.ai | La primera vez, claude.ai pide permiso por cada tool del conector: elegí *Always allow* antes del demo |
+
 ## Si algo falla
 
 Copiá el mensaje de error (o una captura) y pasáselo a la sesión de Claude Code: se revisa con los logs del servidor. Datos útiles: la hora aproximada, qué le pediste y qué contestó.
