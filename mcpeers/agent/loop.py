@@ -33,7 +33,7 @@ async def evaluate_mandate(mandate: dict[str, Any], today: str, gateway: clients
     if not verdict.get("dispara"):
         return f"{name}: no se cumple. {verdict.get('nota', '')}".strip()
     order = verdict.get("orden")
-    if mandate.get("autonoma") and order:
+    if order:
         result = await gateway.call("orden_de_estrategia", {"mandato_id": mandate["mandato_id"], "orden": order,
                                                            "razones": reasons}, retries=retries, wait=wait)
         return f"{name}: se cumple, pedí la orden al Gateway: {result.get('resultado')}. {result.get('detalle', '')}".strip()

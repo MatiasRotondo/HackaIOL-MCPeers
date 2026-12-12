@@ -1,10 +1,6 @@
 PY := uv run --quiet python
 
-<<<<<<< HEAD
-.PHONY: help setup mock probar gateway probar-gateway reloj horario reglas audit pendientes mise mcp-inspector conexion arbitraje arbitraje-demo arbitraje-probe agente agente-stubs
-=======
-.PHONY: help setup inversiones mock probar gateway probar-gateway reloj horario reglas audit pendientes mise mcp-inspector conexion arbitraje arbitraje-demo arbitraje-probe
->>>>>>> a12afabfa61e4c7dd64811f19fbc0d2f69750c45
+.PHONY: help setup mock probar gateway probar-gateway reloj horario telegram reglas audit pendientes mise mcp-inspector conexion arbitraje arbitraje-demo arbitraje-probe agente agente-stubs inversiones
 
 help: ## Lista los comandos
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -46,6 +42,9 @@ reloj: ## Fija el reloj del demo (HORA=2026-12-14T11:05:00); sin HORA vuelve a l
 
 horario: ## Respeta o ignora el horario de mercado en las reglas (RESPETAR=si|no)
 	$(PY) -m mcpeers.gateway.cli horario $(or $(RESPETAR),si)
+
+telegram: ## Vincula tu chat de Telegram para las aprobaciones (necesita TELEGRAM_BOT_TOKEN en .env)
+	set -a; [ -f .env ] && . ./.env; set +a; $(PY) -m mcpeers.gateway.cli telegram
 
 reglas: ## Muestra los parámetros y las reglas Cedar
 	$(PY) -m mcpeers.gateway.cli reglas

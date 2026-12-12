@@ -70,7 +70,7 @@ def build() -> MCPServer:
     @mcp.tool(description="Evalúa la estrategia con los datos que trajo el agente (clave: el campo clave de "
                           "datos_necesarios). Devuelve si dispara, las razones y la orden a pedir.")
     def evaluar_estrategia(estrategia: dict[str, Any], datos: dict[str, Any], hoy: str | None = None) -> dict[str, Any]:
-        result = signals.evaluate(_checked(estrategia), datos, _day(hoy))
+        result = signals.evaluate(_checked(estrategia), signals.normalize(datos), _day(hoy))
         return {"dispara": result.fires, "razones": result.reasons, "orden": result.order, "nota": result.note}
 
     @mcp.tool(description="Guarda una estrategia como borrador del agente. Lo que rige es lo que la persona firma en "

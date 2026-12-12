@@ -37,6 +37,11 @@ def main(argv: list[str]) -> None:
     elif cmd == "horario":
         on = (argv[1] if len(argv) > 1 else "si").strip().lower() not in ("no", "off", "0", "false")
         print(f"respetar_horario = {policy.set_param('respetar_horario', on)['respetar_horario']}")
+    elif cmd == "telegram":
+        from mcpeers.gateway import notify
+
+        chat = anyio.run(notify.link)
+        print(f"TELEGRAM_CHAT_ID={chat}\nPonelo en el .env (y en el deploy, en SSM /mcpeers/TELEGRAM_CHAT_ID).")
     elif cmd == "probar":
         anyio.run(probe, argv[1] if len(argv) > 1 else None)
     else:

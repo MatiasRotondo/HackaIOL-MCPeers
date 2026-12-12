@@ -9,14 +9,21 @@ El **IOL Gateway** es un servidor MCP que se pone **entre cualquier asistente de
 - **Reglas fuera de la IA.** Cada llamada pasa por tus reglas, escritas en [Cedar](https://www.cedarpolicy.com/): topes por orden y por día, activos permitidos, horario de mercado y freno a los loops. El modelo no las puede saltear.
 - **Vos aprobás, no la IA.** Cuando una regla lo pide, la orden espera tu aprobación en un formulario que te muestra el cliente y que el modelo no puede responder por vos.
 - **El token de IOL no sale del Gateway.** Te conectás con el login oficial de IOL. El Gateway guarda el token cifrado y le da al asistente un token propio, así que el asistente nunca ve tu acceso a IOL.
+- **Estrategias con mandato firmado.** Le pedís una estrategia al agente de inversiones, la firmás (o la rechazás) y él la vigila 24/7. Si la firmaste como **autónoma**, opera sola dentro de ese mandato; si es **manual**, cada orden te llega por **Telegram** para aprobarla.
 - **Todo queda registrado** en un audit log encadenado por hash, que se puede verificar.
 
 ```mermaid
 flowchart LR
     U["Vos"] --> C["Tu cliente MCP<br/>Claude Desktop · Claude Code · Cursor"]
-    C -- "MCP + OAuth" --> G["IOL Gateway<br/>reglas Cedar · aprobaciones · audit log"]
+    C -- "MCP + OAuth" --> G["IOL Gateway<br/>reglas Cedar · mandatos · aprobaciones · audit log"]
     G -- "MCP + OAuth<br/>(token de IOL)" --> I["MCP de IOL<br/>cuenta de prueba"]
+    G <-- "A2A / MCP<br/>(red interna)" --> A["Agente de inversiones<br/>24/7 · Sonnet 5.5"]
+    A -- "MCP" --> S["MCP de inversiones<br/>estrategias · señales"]
+    G -- "aprobaciones de<br/>estrategias manuales" --> T["Telegram"]
+    U -. "Aprobar / Rechazar" .-> T
 ```
+
+El agente y el MCP de inversiones no están expuestos a internet: todo lo que hacen con IOL pasa por el Gateway.
 
 ## Cómo usarlo
 
@@ -72,6 +79,10 @@ Cualquier cliente que soporte **servidores MCP remotos (Streamable HTTP) con OAu
 | *"Comprá 1 GGAL"* | Te aparece un **formulario de aprobación**: con la cuenta de IOL, toda operación lo pide. Aprobás y se ejecuta |
 | *"Comprá 1.000 GGAL"* | 🛑 **Bloqueada** por el tope por orden, con el motivo |
 | *"Aceptá la declaración jurada"* | 🛑 Bloqueada siempre: `accept_ddjj` tiene efecto legal |
+| *"Creá una estrategia que compre 2 SPY los lunes si está sobre su media de 10 semanas, autónoma"* | El agente la interpreta (A2A) y te muestra lo que pediste vs. lo que entendió: la **firmás** o la rechazás |
+| *"Mostrame mis estrategias"* / *"Pausá todo"* | Los mandatos firmados y el botón de pánico (`estrategias`, `pausar_todo`) |
+| *"Evaluá mis estrategias ahora"* | El agente las evalúa ya: si es autónoma ejecuta, si es manual te llega por Telegram |
+| *"Mostrame la evolución de mi patrimonio"* | El gráfico de IOL (`show_aum_evolution`), que pasa por el Gateway |
 | *"Verificá el audit log"* | Muestra que la cadena está íntegra y las últimas decisiones (`verificar_audit`) |
 
 ## PoC de arbitraje de dólar implícito (MEP) y valor relativo
@@ -116,9 +127,18 @@ uv run python -m unittest discover -s tests -v
 
 ## El agente de inversiones
 
-Vive en [`mcpeers/agent/`](mcpeers/agent/). Corre 24/7 detrás del Gateway: cada `AGENT_EVERY` segundos pide los mandatos firmados, los evalúa con el MCP de inversiones (a lo sumo una vez por día) y, si se cumplen, le pide la orden al Gateway o le avisa a la persona. Además expone A2A en `:8768` para interpretar pedidos con Claude Sonnet 5.5. No tiene acceso a IOL. El contrato completo está en [`docs/contrato-agente.md`](docs/contrato-agente.md).
+Vive en [`mcpeers/agent/`](mcpeers/agent/). Corre 24/7 detrás del Gateway: cada `AGENT_EVERY` segundos pide los mandatos firmados, los evalúa con el MCP de inversiones ([`mcpeers/inversiones/`](mcpeers/inversiones/), a lo sumo una vez por día) y, si se cumplen, le pide la orden al Gateway. Si el mandato es autónomo, el Gateway la ejecuta; si es manual, queda pendiente y te llega por Telegram. Además expone A2A en `:8768` para interpretar pedidos con Claude Sonnet 5.5. No tiene acceso a IOL. El contrato completo está en [`docs/contrato-agente.md`](docs/contrato-agente.md).
 
 **Requisitos:** `make setup`, y en `.env`: `ANTHROPIC_API_KEY`, `GATEWAY_AGENT_TOKEN` (cualquier texto largo, el mismo que use el Gateway), `GATEWAY_URL` e `INVERSIONES_URL` (ya vienen con los valores locales).
+
+**Correr todo en local** (cada uno en su terminal, con el mismo `GATEWAY_AGENT_TOKEN` en `.env`):
+
+```bash
+make inversiones           # MCP de inversiones en :8769
+make gateway               # IOL Gateway en :8766 (contra el mock salvo IOL_TARGET=real)
+make agente                # agente con A2A en :8768
+make telegram              # una vez: vincula tu chat (TELEGRAM_BOT_TOKEN de @BotFather en .env)
+```
 
 **Correrlo solo, con stubs del Gateway y del MCP de inversiones:**
 
@@ -148,8 +168,10 @@ Viven en [`mcpeers/gateway/reglas.cedar`](mcpeers/gateway/reglas.cedar). Cada un
 | `activos_permitidos` | Solo se operan los activos que permitiste | 🛑 deny |
 | `tope_por_orden` / `tope_diario` | Hasta $500.000 por orden y $1.000.000 por día `[ILUSTRATIVO]` | 🛑 deny |
 | `horario` | Solo de lunes a viernes de 11 a 17. Se puede desactivar con el parámetro `respetar_horario` (en el deploy del demo se desactiva con `GATEWAY_RESPETAR_HORARIO=0`, porque hoy es sábado) | 🛑 deny |
-| `cooldown` | 10 minutos entre órdenes: frena los loops de un agente | 🛑 deny |
-| `aprobacion_humana` | Órdenes de más de $100.000; con la cuenta de IOL, todas | ✋ ask |
+| `cooldown` | 10 minutos entre órdenes de la misma estrategia (o tuyas): frena los loops de un agente | 🛑 deny |
+| `aprobacion_humana` | Órdenes de más de $100.000; con la cuenta de IOL, todas. No aplica a estrategias autónomas dentro de su mandato | ✋ ask |
+| `mandato_*` | Las órdenes del agente tienen que entrar en el mandato que firmaste: firmado y vigente, activos, topes por orden y por día, solo límite | 🛑 deny |
+| `estrategia_no_autonoma` | Cada orden de una estrategia manual espera tu OK (por Telegram) | ✋ ask |
 | `aprobar_otras_operaciones` | Cancelar órdenes, cauciones, FCI y stop loss | ✋ ask |
 | `ddjj` | `accept_ddjj`: nunca | 🛑 deny |
 
@@ -177,6 +199,7 @@ sequenceDiagram
 | Documento | Qué tiene |
 |---|---|
 | [`docs/arquitectura.md`](docs/arquitectura.md) | Las piezas y el flujo de una orden |
+| [`docs/contrato-agente.md`](docs/contrato-agente.md) | Qué se dicen el Gateway, el agente y el MCP de inversiones |
 | [`docs/decisiones.md`](docs/decisiones.md) | Las decisiones de diseño y por qué |
 | [`docs/deploy.md`](docs/deploy.md) | El deploy en AWS (EC2, Caddy, Terraform) |
 | [`docs/desarrollo.md`](docs/desarrollo.md) | Cómo correrlo en local, con el mock o la cuenta de prueba |
