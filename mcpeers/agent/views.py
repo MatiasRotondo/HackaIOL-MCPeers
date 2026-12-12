@@ -24,11 +24,12 @@ def symbols(pedido: str, mandates: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(found))[:3]
 
 
-async def _history(gateway: clients.Remote, symbol: str, today: dt.date) -> list[tuple[dt.date, float]]:
+async def _history(gateway: clients.Remote, symbol: str, today: dt.date,
+                   user: str | None = None) -> list[tuple[dt.date, float]]:
     try:
         payload = await gateway.call("get_price_history", {"symbol": symbol, "market": "BCBA",
                                                            "from_date": (today - dt.timedelta(weeks=26)).isoformat(),
-                                                           "to_date": today.isoformat()})
+                                                           "to_date": today.isoformat()}, user=user)
     except Exception:
         return []
     return signals._bars(payload)
@@ -43,14 +44,16 @@ def _mandates_block(s: Surface, mandates: list[dict[str, Any]]) -> str:
     return s.table(["Estrategia", "Estado", "Tipo", "Activos", "Vence"], rows)
 
 
-async def build(pedido: str, today: str, gateway: clients.Remote) -> dict[str, Any]:
+async def build(pedido: str, today: str, gateway: clients.Remote, user: str | None = None) -> dict[str, Any]:
     day = dt.date.fromisoformat(today)
     listed = await gateway.call("mandatos_vigentes", {})
     mandates = listed.get("mandatos", []) if isinstance(listed, dict) else list(listed or [])
+    if user:
+        mandates = [m for m in mandates if m.get("usuario") == user]
     s = Surface()
     blocks, summary = [], []
     for symbol in symbols(pedido, mandates):
-        bars = await _history(gateway, symbol, day)
+        bars = await _history(gateway, symbol, day, user)
         if not bars:
             blocks.append(s.card(s.text(symbol, "h3"), s.text("No hay historia de precios para mostrar.", "caption")))
             continue

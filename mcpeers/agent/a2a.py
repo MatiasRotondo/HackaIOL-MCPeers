@@ -95,7 +95,8 @@ class Skills:
         return [artifact("evaluacion", {"lineas": lines})]
 
     async def generar_vista(self, data: dict[str, Any]) -> list[dict[str, Any]]:
-        view = await views.build(str(data.get("pedido") or ""), data.get("hoy") or store.today(), self.gateway)
+        view = await views.build(str(data.get("pedido") or ""), data.get("hoy") or store.today(), self.gateway,
+                                 data.get("usuario"))
         return [artifact("vista", view)]
 
 
