@@ -25,8 +25,9 @@ ASSETS: dict[str, dict[str, Any]] = {
 }
 
 COMMISSION = 0.005
-MARKET_FEE = 0.0008
-VAT = 0.21
+MARKET_FEE = 0.0
+VAT = 0.0
+BOND_LOT = 100
 
 FUNGIBLE_PEERS: dict[str, str] = {
     "AL30": "AL30D",
@@ -38,6 +39,14 @@ FUNGIBLE_PEERS: dict[str, str] = {
     "IBIT": "IBITD",
     "IBITD": "IBIT",
 }
+
+
+def lot_size(symbol: str) -> int:
+    return BOND_LOT if asset(symbol)["tipo"] == "BONO" else 1
+
+
+def amount(symbol: str, price: float, quantity: float) -> float:
+    return round(price * quantity / lot_size(symbol), 2)
 
 
 def today() -> dt.date:
@@ -141,7 +150,7 @@ class Account:
         if quantity <= 0:
             raise ToolError("la cantidad tiene que ser mayor a 0")
         unit = price if price else self.price_of(symbol)
-        gross = round(unit * quantity, 2)
+        gross = amount(symbol, unit, quantity)
         fees = costs(gross, self.commission_rate, self.market_fee_rate)
         total = gross + fees["total_costos"] if side == "buy" else gross - fees["total_costos"]
         currency = info["moneda"]

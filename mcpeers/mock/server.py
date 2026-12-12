@@ -32,7 +32,7 @@ def build(account: market.Account | None = None) -> MCPServer:
             info = market.asset(symbol)
             items.append({"simbolo": symbol, "descripcion": info["nombre"], "cantidad": h["cantidad"],
                           "ppc": round(h["ppc"], 2), "ultimoPrecio": info["precio"], "moneda": info["moneda"],
-                          "valorizado": round(h["cantidad"] * info["precio"], 2),
+                          "valorizado": market.amount(symbol, info["precio"], h["cantidad"]),
                           "gananciaPorcentaje": round((info["precio"] / h["ppc"] - 1) * 100, 2) if h["ppc"] else 0.0})
         return {"activos": items, "fuente": DISCLAIMER}
 
@@ -51,7 +51,7 @@ def build(account: market.Account | None = None) -> MCPServer:
     def get_asset_info(symbol: str) -> dict[str, Any]:
         info = market.asset(symbol)
         return {"simbolo": symbol.upper(), "descripcion": info["nombre"], "tipo": info["tipo"], "moneda": info["moneda"],
-                "lote": 1}
+                "lote": market.lot_size(symbol)}
 
     @mcp.tool(description="Velas diarias (apertura, máximo, mínimo, cierre, volumen) entre dos fechas AAAA-MM-DD.")
     def get_price_history(symbol: str, from_date: str, to_date: str) -> dict[str, Any]:

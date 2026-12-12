@@ -26,6 +26,10 @@ class ApiError(Exception):
         self.status, self.code, self.message, self.details = status, code, message, details
 
 
+def _now() -> str:
+    return dt.datetime.now(dt.timezone(dt.timedelta(hours=-3))).isoformat(timespec="milliseconds")
+
+
 def _envelope(request: Request, status: int, data: Any = None, error: dict | None = None) -> JSONResponse:
     trace = str(uuid.uuid4())
     meta = {"timestamp": dt.datetime.now(dt.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
@@ -78,13 +82,21 @@ class RestMock:
             return self._issue()
         raise ApiError(400, "UNSUPPORTED_GRANT_TYPE", "grant_type tiene que ser password o refresh_token")
 
+    @staticmethod
+    def _cash_block(currency: str, amount: float) -> dict[str, Any]:
+        terms = lambda v: {"t0": v, "t1": 0, "t2": 0, "t3": 0}
+        value = round(amount, 2)
+        return {"currency": currency, "totals": terms(value), "available": terms(value), "committed": terms(0),
+                "available_for_withdrawal": value}
+
     def balances(self, country: str) -> dict[str, Any]:
-        currency = COUNTRY_CURRENCY.get(country.upper())
-        if not currency:
+        country = country.upper()
+        if country not in COUNTRY_CURRENCY:
             raise ApiError(400, "INVALID_COUNTRY", "country tiene que ser AR o US")
-        amount = round(self.account.cash.get(currency, 0.0), 2)
-        return {"country": country.upper(), "currency": currency, "available": amount,
-                "settlements": [{"term": t, "available": amount if t == "T0" else 0.0} for t in ("T0", "T1", "T2")]}
+        if country == "US":
+            return {"usd": self._cash_block("USD", 0.0)}
+        return {"ars": self._cash_block("ARS", self.account.cash.get("ARS", 0.0)),
+                "usd": self._cash_block("USD", self.account.cash.get("USD", 0.0))}
 
     def positions(self, country: str) -> dict[str, Any]:
         if country.upper() not in COUNTRY_CURRENCY:
@@ -97,29 +109,35 @@ class RestMock:
                 items.append({"symbol": symbol, "description": info["nombre"], "market_id": "BCBA",
                               "quantity": h["cantidad"], "average_price": round(h["ppc"], 2),
                               "last_price": last, "currency": info["moneda"],
-                              "market_value": round(h["cantidad"] * last, 2),
+                              "market_value": market.amount(symbol, last, h["cantidad"]),
                               "pnl_percent": round((last / h["ppc"] - 1) * 100, 2) if h["ppc"] else 0.0})
-        return {"country": country.upper(), "positions": items}
+        currency = COUNTRY_CURRENCY[country.upper()]
+        total = sum(i["market_value"] for i in items if i["currency"] == currency)
+        return {"account": country.upper(), "total_market_value": round(total, 2), "currency": currency,
+                "positions": items, "positions_count": len(items)}
 
-    def quote(self, symbol: str, market_id: str) -> dict[str, Any]:
+    def quote(self, symbol: str, market_id: str, term: str = "T1") -> dict[str, Any]:
         info = market.asset(symbol)
         bars = market.history(symbol, market.today() - dt.timedelta(days=7), market.today())
         prev = bars[-2]["cierre"] if len(bars) > 1 else info["precio"]
         price = self.account.price_of(symbol)
-        return {"symbol": symbol.upper(), "market_id": market_id, "description": info["nombre"],
-                "currency": info["moneda"],
-                "prices": {"current": price, "previous_close": prev, "bid": round(price * 0.9985, 4),
-                           "ask": round(price * 1.0015, 4)},
-                "change": {"absolute": round(price - prev, 4), "percent": round((price / prev - 1) * 100, 2)},
-                "volume": {"shares": bars[-1]["volumen"] if bars else 0}, "market_status": "closed"}
+        last = bars[-1] if bars else {"apertura": price, "maximo": price, "minimo": price, "volumen": 0}
+        return {"symbol": symbol.upper(), "market": market_id, "settlement_term": term, "currency": info["moneda"],
+                "prices": {"current": price, "open": last["apertura"], "close": prev, "high": last["maximo"],
+                           "low": last["minimo"], "previous_close": prev},
+                "change": {"amount": round(price - prev, 4), "percent": round((price / prev - 1) * 100, 4)},
+                "volume": {"shares": last["volumen"], "amount": market.amount(symbol, price, last["volumen"])},
+                "lot_size": market.lot_size(symbol), "last_updated": _now(), "maturity_date": None}
 
     def depth(self, symbol: str, market_id: str, term: str = "T1") -> dict[str, Any]:
-        info = market.asset(symbol)
         price = self.account.price_of(symbol)
-        bids = [{"price": round(price * (0.9985 - 0.001 * i), 4), "quantity": 50 * (i + 1)} for i in range(5)]
-        asks = [{"price": round(price * (1.0015 + 0.001 * i), 4), "quantity": 50 * (i + 1)} for i in range(5)]
-        return {"symbol": symbol.upper(), "market_id": market_id, "term": term, "currency": info["moneda"],
-                "bids": bids, "asks": asks}
+        lot = market.lot_size(symbol)
+        bids = [{"price": round(price * (0.9985 - 0.001 * i), 4), "size": 50 * lot * (i + 1), "position": i + 1}
+                for i in range(5)]
+        asks = [{"price": round(price * (1.0015 + 0.001 * i), 4), "size": 50 * lot * (i + 1), "position": i + 1}
+                for i in range(5)]
+        return {"symbol": symbol.upper(), "market": market_id, "settlement_term": term, "bids": bids, "asks": asks,
+                "lot_size": lot, "last_updated": _now()}
 
     def bars(self, symbol: str, start: str, end: str) -> list[dict[str, Any]]:
         try:
@@ -147,19 +165,19 @@ class RestMock:
         price = float(limit) if order_type == "limit" else self.account.price_of(symbol)
         quantity = body.get("quantity")
         if quantity is None:
-            quantity = int(float(body["notional"]) // price)
+            quantity = int(float(body["notional"]) // (price / market.lot_size(symbol)))
         return symbol, side, float(quantity), price, order_type
 
     def estimate(self, body: dict[str, Any]) -> dict[str, Any]:
         symbol, side, quantity, price, _ = self._order_params(body)
-        try:
-            c = self.account.check(symbol, side, quantity, price)
-        except ToolError as exc:
-            raise ApiError(400, "INVALID_ORDER", str(exc)) from exc
-        return {"symbol": c["simbolo"], "side": side, "quantity": quantity, "price": price, "currency": c["moneda"],
-                "gross_amount": c["monto_bruto"], "commission": c["comision"], "market_fees": c["derechos_de_mercado"],
-                "vat": c["iva"], "total_fees": c["total_costos"], "net_amount": c["total"], "valid": c["valida"],
-                "messages": c["problemas"]}
+        if side not in ("buy", "sell"):
+            raise ApiError(400, "INVALID_SIDE", "side tiene que ser buy o sell")
+        currency = market.asset(symbol)["moneda"]
+        gross = market.amount(symbol, price, quantity)
+        fees = market.costs(gross, self.account.commission_rate, self.account.market_fee_rate)
+        money = lambda v, cur=currency: {"currency": cur, "value": v}
+        return {"amount": money(gross), "commission": money(fees["comision"]),
+                "regulatory_fees": {"vat": money(fees["iva"]), "market_fee": money(fees["derechos_de_mercado"])}}
 
     def create_order(self, body: dict[str, Any], key: str | None) -> dict[str, Any]:
         if not key:
@@ -271,11 +289,12 @@ def register(mcp: MCPServer, account: market.Account) -> RestMock:
     async def asset(r: Request):
         info = market.asset(r.path_params["symbol"])
         return 200, {"symbol": r.path_params["symbol"].upper(), "description": info["nombre"], "type": info["tipo"],
-                     "currency": info["moneda"], "market_id": r.query_params.get("market", "BCBA"), "lot": 1}
+                     "currency": info["moneda"], "market_id": r.query_params.get("market", "BCBA"), "lot_size": market.lot_size(r.path_params["symbol"])}
 
     @route("/broker/market-data/{symbol}/quote", "GET")
     async def quote(r: Request):
-        return 200, api.quote(r.path_params["symbol"], r.query_params.get("market", "BCBA"))
+        q = r.query_params
+        return 200, api.quote(r.path_params["symbol"], q.get("market", "BCBA"), q.get("term", "T1"))
 
     @route("/broker/market-data/{symbol}/depth", "GET")
     async def depth(r: Request):
