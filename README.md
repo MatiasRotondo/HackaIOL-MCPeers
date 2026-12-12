@@ -202,11 +202,13 @@ make desconectar USUARIO=ana         # libera un usuario para que vuelva a conec
 
 Un usuario ya conectado no se puede volver a tomar: si alguien necesita reconectarse con el mismo nombre, hay que desconectarlo primero. El agente sirve a todos los usuarios y lee los datos de cada mandato con la cuenta de su dueño.
 
-## Avisos con gráficos en Telegram
+## Avisos con gráficos (Telegram y Claude Desktop)
 
-Cuando una estrategia se cumple, el aviso (o la aprobación de la orden) llega a Telegram como **imagen**: línea de precio de las últimas 26 semanas, con la media móvil de la estrategia, tu precio de compra y el precio de hoy, y arriba el precio, la variación semanal y la ganancia desde tu compra. El texto va como pie de la imagen y los botones Aprobar y Rechazar quedan debajo. Los números los calcula el MCP de inversiones; el Gateway solo los dibuja.
+Cuando una estrategia se cumple, el aviso (o la aprobación de la orden) llega a Telegram como **imagen**: línea de precio de las últimas 26 semanas, con la media móvil de la estrategia, tu precio de compra y el precio de hoy, y arriba el precio, la variación semanal y la ganancia desde tu compra. El texto va como pie de la imagen y los botones Aprobar y Rechazar quedan debajo. Los números los calcula el MCP de inversiones; el Gateway solo los dibuja. La imagen usa la paleta y la tipografía de IOL (Barlow, con licencia SIL OFL incluida en [`mcpeers/gateway/web/fonts/`](mcpeers/gateway/web/fonts/)) y su logo.
 
-Para verlo sin esperar al mercado: `uv run python -m pytest tests/test_graficos.py` verifica el dibujo y el envío (con Telegram simulado). Con `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en el `.env` (`make telegram` los vincula), una estrategia que se cumple manda la imagen al chat. Sin datos suficientes, o si falla el dibujo, el aviso llega igual, como texto.
+El mismo aviso se ve en **Claude Desktop** al pedir `revisar_pendientes`: una tarjeta por estrategia, con las razones, tres números (precio, variación semanal y ganancia) y el gráfico de línea con sus referencias. Las aprobaciones de órdenes pendientes también llevan el gráfico. El aviso se muestra una sola vez.
+
+Para verlo sin esperar al mercado: `uv run python -m pytest tests/test_graficos.py` verifica el dibujo, el envío (con Telegram simulado) y la tarjeta. Con `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en el `.env` (`make telegram` los vincula), una estrategia que se cumple manda la imagen al chat. Sin datos suficientes, o si falla el dibujo, el aviso llega igual, como texto.
 
 ## Las reglas
 

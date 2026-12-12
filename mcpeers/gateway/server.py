@@ -481,9 +481,9 @@ class Gateway:
             return as_json({"mandatos": [{k: m.get(k) for k in ("mandato_id", "usuario", "estrategia", "huella",
                                                                 "autonoma", "vence", "firmado")} for m in items]})
         if name == "avisar":
-            mandates.add_notice(str(args.get("mandato_id", "")), [str(r) for r in args.get("razones", [])])
-            await notify.notice(str(args.get("mandato_id", "")), [str(r) for r in args.get("razones", [])],
-                                bounded(args.get("grafico")))
+            chart = bounded(args.get("grafico"))
+            mandates.add_notice(str(args.get("mandato_id", "")), [str(r) for r in args.get("razones", [])], chart)
+            await notify.notice(str(args.get("mandato_id", "")), [str(r) for r in args.get("razones", [])], chart)
             return as_json({"ok": True})
         return await self.strategy_order(str(args.get("mandato_id", "")), dict(args.get("orden") or {}),
                                          [str(r) for r in args.get("razones", [])], args.get("grafico"))
@@ -529,7 +529,8 @@ class Gateway:
             d = self.guard("place_order", policy.evaluate(who, "place_order", ctx), ctx)
             return as_json({"decision": d.action, "motivo": d.reason, "monto_ars": ctx.get("monto_ars")})
         if name == "revisar_pendientes":
-            notices = [f"{n['mandato_id']}: " + "; ".join(n["razones"]) for n in mandates.take_notices()]
+            notices = [{**n, "nombre": ((mandates.get(n["mandato_id"]) or {}).get("estrategia") or {}).get("nombre")}
+                       for n in mandates.take_notices()]
             return cards.pending(mandates.pending_signatures(), requests.pending(), notices)
         if name == "crear_estrategia":
             return await self.create(str(args.get("pedido", "")).strip())

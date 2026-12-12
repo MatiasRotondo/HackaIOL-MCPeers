@@ -9,8 +9,8 @@ from typing import Any
 from unittest import mock
 
 from mcpeers.agent import loop
-from mcpeers.gateway import charts, notify, requests, state
-from mcpeers.gateway.server import AGENT, bounded
+from mcpeers.gateway import cards, chartdata, charts, mandates, notify, requests, state, ui
+from mcpeers.gateway.server import AGENT, Gateway, bounded
 from mcpeers.inversiones import grafico
 from mcpeers.inversiones import signals as sg
 
@@ -89,9 +89,9 @@ class TestRender(unittest.TestCase):
         spec["lineas"] = [{"nombre": "n" * 500, "valor": float("inf")}] * 20 + spec["lineas"]
         spec["metricas"] = [{"titulo": "t" * 500, "valor": "v" * 500}] * 20
         spec["titulo"] = "<script>alert(1)</script>" * 20
-        data = charts.clean(spec)
-        self.assertLessEqual(len(data["points"]), charts.MAX_POINTS)
-        self.assertLessEqual(len(data["metrics"]), charts.MAX_METRICS)
+        data = chartdata.clean(spec)
+        self.assertLessEqual(len(data["points"]), chartdata.MAX_POINTS)
+        self.assertLessEqual(len(data["metrics"]), chartdata.MAX_METRICS)
         self.assertLessEqual(len(data["titulo"]), 80)
         self.assertIsNotNone(charts.render(spec))
 
@@ -171,6 +171,58 @@ class TestTelegram(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(sent["url"].endswith("/sendPhoto"))
         self.assertEqual(len(sent["data"]["caption"]), notify.CAPTION_LIMIT)
         self.assertNotIn("reply_markup", sent["data"])
+
+
+def kinds(result: Any) -> list[str]:
+    components = result.structured_content["a2ui"][0]["surfaceUpdate"]["components"]
+    return [next(iter(c["component"])) for c in components]
+
+
+class TestCards(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["GATEWAY_STATE"] = self.tmp.name
+        self.spec = grafico.build(strategy(), readings(), TODAY)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_notice_card_shows_metrics_and_a_chart_with_reference_lines(self) -> None:
+        notice = {"mandato_id": "m1", "nombre": "SPY en baja", "razones": ["SPY bajó"], "grafico": self.spec}
+        result = cards.pending({}, {}, [notice])
+        self.assertEqual(ui.validate_view(result.structured_content["a2ui"]), [])
+        found = kinds(result)
+        self.assertEqual((found.count("Chart"), found.count("Metric")), (1, 3))
+        chart = next(c["component"]["Chart"] for c in result.structured_content["a2ui"][0]["surfaceUpdate"]["components"]
+                     if "Chart" in c["component"])
+        self.assertEqual([s["name"] for s in chart["series"]], ["SPY", "Media de 10 semanas", "Tu precio de compra"])
+        self.assertEqual(len({len(s["points"]) for s in chart["series"]}), 1)
+        self.assertLessEqual(len(chart["series"][0]["points"]), 61)
+
+    def test_notice_without_chart_or_with_a_broken_one_is_plain(self) -> None:
+        for extra in ({}, {"grafico": None}, {"grafico": {"serie": "roto"}}):
+            result = cards.pending({}, {}, [{"mandato_id": "m1", "razones": ["SPY bajó"], **extra}])
+            self.assertNotIn("Chart", kinds(result))
+            self.assertEqual(ui.validate_view(result.structured_content["a2ui"]), [])
+
+    def test_order_card_shows_the_chart_too(self) -> None:
+        pid = requests.create("place_order", {"asset": "SPY", "side": "buy", "quantity": 1}, AGENT, "motivo",
+                              monto_ars=51000, grafico=self.spec)
+        self.assertIn("Chart", kinds(cards.pending({}, requests.pending(), [])))
+        self.assertIn(pid, requests.pending())
+
+    async def test_review_shows_the_stored_notice_once(self) -> None:
+        fid = mandates.request_signature("p", strategy(dias_semana=[0]), AGENT, None)
+        mandate = mandates.resolve_signature(fid, "firmar", None, "tarjeta")
+        mandates.add_notice(mandate["mandato_id"], ["SPY bajó"], self.spec)
+        gateway = Gateway()
+        first = await gateway.own("revisar_pendientes", {}, "claude", None)
+        self.assertIn("Chart", kinds(first))
+        names = [c["component"]["Text"]["text"]["literalString"] for c in
+                 first.structured_content["a2ui"][0]["surfaceUpdate"]["components"] if "Text" in c["component"]]
+        self.assertIn("🔔 SPY en baja", names)
+        second = await gateway.own("revisar_pendientes", {}, "claude", None)
+        self.assertNotIn("Chart", kinds(second))
 
 
 class Remote:
