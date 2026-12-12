@@ -28,14 +28,17 @@ bootstrap: ## Crea el bucket del estado de Terraform (privado, cifrado, versiona
 init: ## Inicializa Terraform con el estado en S3
 	terraform init -input=false -reconfigure -backend-config="bucket=$(BUCKET)" -backend-config="profile=$(PROFILE)"
 
-secrets: ## Carga ANTHROPIC_API_KEY (de ../.env) y genera MCP_TOKEN y GATEWAY_SECRET_KEY si no existen
-	@set -a; . ../.env; set +a; test -n "$$ANTHROPIC_API_KEY" || { echo "Falta ANTHROPIC_API_KEY en ../.env"; exit 1; }; \
-	$(AWS) ssm put-parameter --name /mcpeers/ANTHROPIC_API_KEY --type SecureString --overwrite --value "$$ANTHROPIC_API_KEY" >/dev/null
+secrets: ## Genera MCP_TOKEN y GATEWAY_SECRET_KEY si no existen, y carga ANTHROPIC_API_KEY si está en ../.env
 	@for p in MCP_TOKEN GATEWAY_SECRET_KEY; do \
 		$(AWS) ssm get-parameter --name /mcpeers/$$p >/dev/null 2>&1 || \
 		$(AWS) ssm put-parameter --name /mcpeers/$$p --type SecureString --value "$$(openssl rand -hex 32)" >/dev/null; \
+		$(AWS) ssm add-tags-to-resource --resource-type Parameter --resource-id /mcpeers/$$p --tags $(TAGS); \
 	done
-	@for p in ANTHROPIC_API_KEY MCP_TOKEN GATEWAY_SECRET_KEY; do $(AWS) ssm add-tags-to-resource --resource-type Parameter --resource-id /mcpeers/$$p --tags $(TAGS); done
+	@key=$$( [ -f ../.env ] && sed -n 's/^ANTHROPIC_API_KEY=//p' ../.env ); \
+	if [ -n "$$key" ]; then \
+		$(AWS) ssm put-parameter --name /mcpeers/ANTHROPIC_API_KEY --type SecureString --overwrite --value "$$key" >/dev/null; \
+		$(AWS) ssm add-tags-to-resource --resource-type Parameter --resource-id /mcpeers/ANTHROPIC_API_KEY --tags $(TAGS); \
+	else echo "Sin ANTHROPIC_API_KEY en ../.env: el Gateway no la necesita; cargala con make secreto KEY=ANTHROPIC_API_KEY cuando sume el agente"; fi
 	@echo "Secretos cargados en /mcpeers/*"
 
 config: ## Guarda un valor de configuración no secreto (KEY=IOL_TARGET VALUE=sandbox)
