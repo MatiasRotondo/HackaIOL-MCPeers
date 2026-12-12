@@ -23,6 +23,37 @@ class IOLApiError(RuntimeError):
         self.status, self.code, self.message, self.trace_id, self.details = status, code, message, trace_id, details
 
 
+def cash_available(balances: Any, currency: str, term: str = "t0") -> float:
+    if not isinstance(balances, dict):
+        return 0.0
+    block = balances.get(currency.lower())
+    if not isinstance(block, dict):
+        return 0.0
+    available = block.get("available")
+    if isinstance(available, dict):
+        return float(available.get(term.lower()) or 0.0)
+    return float(available or 0.0)
+
+
+def estimate_totals(estimate: Any, side: str) -> dict[str, Any]:
+    if not isinstance(estimate, dict) or not isinstance(estimate.get("amount"), dict):
+        raise ValueError(f"Estimación con formato desconocido: {estimate!r}")
+    currency = estimate["amount"].get("currency")
+    gross = float(estimate["amount"].get("value") or 0.0)
+    charges = [estimate.get("commission")] + list((estimate.get("regulatory_fees") or {}).values())
+    fees = 0.0
+    for charge in charges:
+        if not isinstance(charge, dict):
+            continue
+        value = float(charge.get("value") or 0.0)
+        if value and charge.get("currency") != currency:
+            raise ValueError(f"Costo en {charge.get('currency')} para una orden en {currency}: no se puede sumar")
+        fees += value
+    net = gross + fees if side.lower() == "buy" else gross - fees
+    return {"currency": currency, "gross_amount": round(gross, 2), "total_fees": round(fees, 2),
+            "net_amount": round(net, 2)}
+
+
 class IOLApi:
     def __init__(self, target: str | None = None, *, base_url: str | None = None, username: str | None = None,
                  password: str | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:

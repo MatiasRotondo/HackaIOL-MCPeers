@@ -11,7 +11,7 @@ import anyio
 import httpx
 from mcp import Client
 
-from mcpeers.iol.api import IOLApi
+from mcpeers.iol.api import IOLApi, cash_available, estimate_totals
 from mcpeers.iol.client import IOLClient, OperationBlocked, connect
 
 
@@ -50,9 +50,10 @@ async def probe_api(api: IOLApi, mcp: IOLClient | None) -> None:
             print(f"✅ Guard: orden real bloqueada ({e})")
         return
     balances = await api.balances("AR")
-    print(f"✅ API balances AR: {balances['available']:,.2f} {balances['currency']} [ILUSTRATIVO]")
+    print(f"✅ API balances AR: ARS {cash_available(balances, 'ARS'):,.2f} y USD {cash_available(balances, 'USD'):,.2f} "
+          "[ILUSTRATIVO]")
     body = api.order_body("GGAL", "buy", quantity=2, limit_price=7300)
-    est = await api.estimate_order(body)
+    est = estimate_totals(await api.estimate_order(body), "buy")
     print(f"✅ API estimate 2 GGAL @ 7300: neto {est['net_amount']:,.2f}, costos {est['total_fees']:,.2f}")
     order = await api.create_order(body)
     print(f"✅ API create_order: {order['order_id']} ({order['messages'][0]})")
