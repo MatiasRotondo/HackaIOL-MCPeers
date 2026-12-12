@@ -7,6 +7,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+import shutil
+
 import anyio
 from bisect import bisect_right
 
@@ -276,6 +278,8 @@ async def main() -> None:
     from trading.broker import Broker
     from trading.engine import retry
 
+    STATE.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(Path(__file__).parent / "provisioning", STATE / "provisioning", dirs_exist_ok=True)
     db = connect()
     for table in ("ticks", "latest", "events"):
         db.execute(f"DELETE FROM {table}")
