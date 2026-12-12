@@ -619,6 +619,9 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
         except iol_link.NotLinked as exc:
             return text(f"🔌 {exc} Reconectá el conector del Gateway en Claude Desktop para volver a loguearte en IOL.",
                         error=True)
+        except Exception as exc:
+            detail = "; ".join(str(e) for e in getattr(exc, "exceptions", [exc]))[:300]
+            return text(f"🔌 No pude completar {name} en IOL: {detail}", error=True)
         if name in ui_tools and isinstance(result, types.CallToolResult) and not result.is_error:
             result = result.model_copy(update={"content": [*result.content, types.TextContent(type="text", text=UI_SHOWN)]})
         return result
