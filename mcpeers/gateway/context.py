@@ -28,7 +28,8 @@ async def build(upstream: Upstream, tool: str, args: dict[str, Any], principal: 
     today = [e for e in audit.orders_today(now.date()) if dt.datetime.fromisoformat(e["ts"]) <= now]
     last = max((dt.datetime.fromisoformat(e["ts"]) for e in today), default=None)
     return {
-        **{k: params[k] for k in ("activos_permitidos", "tope_orden", "tope_diario", "umbral_aprobacion", "cooldown")},
+        **{k: params[k] for k in ("activos_permitidos", "tope_orden", "tope_diario", "umbral_aprobacion", "cooldown",
+                                  "respetar_horario")},
         "simbolo": str(args.get("symbol", "")).upper(),
         "monto_ars": round(amount),
         "monto_dia": round(sum(float(e.get("monto_ars", 0)) for e in today)),

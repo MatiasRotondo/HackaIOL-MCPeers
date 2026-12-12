@@ -34,6 +34,9 @@ def main(argv: list[str]) -> None:
     elif cmd == "pendientes":
         print(json.dumps({pid: {k: v for k, v in p.items() if k != "codigo"} for pid, p in requests.pending().items()},
                          ensure_ascii=False, indent=2))
+    elif cmd == "horario":
+        on = (argv[1] if len(argv) > 1 else "si").strip().lower() not in ("no", "off", "0", "false")
+        print(f"respetar_horario = {policy.set_param('respetar_horario', on)['respetar_horario']}")
     elif cmd == "probar":
         anyio.run(probe, argv[1] if len(argv) > 1 else None)
     else:

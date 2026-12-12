@@ -1,6 +1,6 @@
 PY := uv run --quiet python
 
-.PHONY: help setup mock probar gateway probar-gateway reloj reglas audit pendientes mise mcp-inspector conexion
+.PHONY: help setup mock probar gateway probar-gateway reloj horario reglas audit pendientes mise mcp-inspector conexion
 
 help: ## Lista los comandos
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -36,6 +36,9 @@ probar-gateway: ## Verifica el Gateway: reglas, simulaciones y bloqueos (URL=htt
 
 reloj: ## Fija el reloj del demo (HORA=2026-12-14T11:05:00); sin HORA vuelve a la hora real
 	$(PY) -m mcpeers.gateway.cli reloj $(HORA)
+
+horario: ## Respeta o ignora el horario de mercado en las reglas (RESPETAR=si|no)
+	$(PY) -m mcpeers.gateway.cli horario $(or $(RESPETAR),si)
 
 reglas: ## Muestra los parámetros y las reglas Cedar
 	$(PY) -m mcpeers.gateway.cli reglas
