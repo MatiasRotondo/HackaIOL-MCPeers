@@ -5,7 +5,7 @@
 | Pieza | Qué hace | Estado |
 |---|---|---|
 | **Claude Desktop** | El cliente del demo. Habla **solo** con el Gateway, cargado como conector remoto (URL HTTPS por túnel). Muestra las tarjetas del Gateway (MCP Apps) | Cliente existente |
-| **IOL Gateway** | Servidor MCP. La única puerta a IOL y a la persona: evalúa cada llamada con policies Cedar (*allow*, *ask*, *deny*), pide aprobaciones que el modelo no puede responder, guarda el token de IOL y registra todo en un audit log | A construir |
+| **IOL Gateway** | Servidor MCP. La única puerta a IOL y a la persona: evalúa cada llamada con policies Cedar (*allow*, *ask*, *deny*), pide aprobaciones que el modelo no puede responder, guarda el token de IOL y registra todo en un audit log | ✅ `mcpeers/gateway/` (falta: panel en Claude Desktop y conexión real con OAuth) |
 | **Agente de inversiones** | Corre 24/7. Evalúa las estrategias firmadas y, cuando una se cumple, le pide la orden al Gateway. Usa Claude Sonnet 5.5 para interpretar pedidos | A construir |
 | **MCP de inversiones** | Propio del agente: estrategias y análisis. No tiene acceso a IOL | A construir |
 | **Mock del MCP de IOL** | Las tools core de IOL con datos sintéticos, para desarrollar y demostrar sin mercado ni plata real | ✅ `mcpeers/mock/` |

@@ -1,0 +1,10 @@
+.venv
+.git
+state
+infra
+docs
+*.md
+.env
+.env.*
+.claude
+__pycache__

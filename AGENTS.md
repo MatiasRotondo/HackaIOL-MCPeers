@@ -6,7 +6,8 @@ Instrucciones para cualquier agente de código del equipo (Claude Code, Codex, C
 
 - **Evento:** HackaIOL, sábado 12/12/2026 de 11 a 19 h. Equipo de 3. Todo el código se escribe en el día.
 - **Proyecto:** el IOL Gateway ([`README.md`](README.md), [`docs/arquitectura.md`](docs/arquitectura.md)).
-- **Idioma:** respondé en español rioplatense, directo. El código va en inglés y sin comentarios; los commits, en español, atómicos y claros.
+- **Idioma:** respondé en español rioplatense, directo. **Toda la documentación va en español** (README, `docs/`, mensajes al usuario). Solo el código va en inglés, sin comentarios. Los commits, en español, atómicos y claros.
+- **README:** es requisito del jurado que explique con claridad cómo levantar y correr el proyecto. Cada pieza nueva (Gateway, agente, deploy) suma al README sus requisitos, sus comandos y cómo verificar que anda.
 - **El sábado no hay mercado:** todo se desarrolla y se demuestra contra el mock (`make mock`).
 
 ## MCP de IOL
@@ -33,6 +34,7 @@ Instrucciones para cualquier agente de código del equipo (Claude Code, Codex, C
 ## Comandos
 
 ```bash
-uv sync           # instalar
-make mock         # mock del MCP de IOL en :8765
+make setup                          # instalar y crear .env
+make mock                           # mock del MCP de IOL en :8765
+make probar [URL=…]                 # verificar que el mock responde
 ```
