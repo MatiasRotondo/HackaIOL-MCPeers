@@ -18,7 +18,7 @@ async def probe(url: str | None) -> None:
         balance = await c.call_tool("get_balance", {})
         print(f"✅ get_balance pasa por las reglas: {'error' if balance.is_error else 'permitido'}")
         for qty in (1, 2, 20):
-            r = await c.call_tool("simular_orden", {"symbol": "SPY", "side": "buy", "quantity": qty})
+            r = await c.call_tool("simular_orden", {"asset": "SPY", "side": "buy", "quantity": qty})
             d = r.structured_content
             print(f"✅ simular_orden {qty} SPY ({d['monto_ars']:,} ARS): {d['decision']} · {d['motivo'][:70]}")
         ddjj = await c.call_tool("accept_ddjj", {})
