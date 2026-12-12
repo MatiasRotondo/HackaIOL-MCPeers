@@ -12,7 +12,7 @@ import anyio
 from mcp import types
 from mcp.server.lowlevel import Server
 
-from mcpeers.gateway import audit, context, iol_link, mandates, notify, policy, requests, state
+from mcpeers.gateway import agent_link, audit, context, iol_link, mandates, notify, policy, requests, state
 from mcpeers.gateway.approval import Asker, Unavailable
 from mcpeers.gateway.upstream import Upstream
 
@@ -34,6 +34,9 @@ Todo pasa por el IOL Gateway, que aplica las reglas de la persona (policies en C
 """
 
 _EMPTY = {"type": "object", "properties": {}}
+SIGN_SCHEMA = {"type": "object", "properties": {"decision": {"type": "string", "enum": ["firmar", "rechazar"],
+                                                             "title": "¿Firmás esta estrategia?"}},
+               "required": ["decision"]}
 _ORDER = {"type": "object", "properties": {
     "asset": {"type": "string"}, "market": {"type": "string", "enum": ["BCBA", "NYSE", "NASDAQ", "AMEX"]},
     "side": {"type": "string", "enum": ["buy", "sell"]}, "type": {"type": "string", "enum": ["limit", "market"]},
@@ -48,6 +51,20 @@ OWN_TOOLS = [
     types.Tool(name="revisar_pendientes", input_schema=_EMPTY,
                description="Le muestra a la persona los pedidos que esperan su aprobación; ella decide en un formulario "
                            "que vos no ves. Vos solo informás el resultado."),
+    types.Tool(name="crear_estrategia", input_schema={**_EMPTY, "properties": {"pedido": {"type": "string"}},
+                                                      "required": ["pedido"]},
+               description="Le pide al agente de inversiones (por A2A) que convierta el pedido de la persona, con sus "
+                           "palabras tal cual, en una estrategia con sus reglas. La persona la firma o la rechaza en un "
+                           "formulario que vos no ves (o por Telegram). Si la firma como autónoma, el agente opera solo "
+                           "dentro de ese mandato."),
+    types.Tool(name="estrategias", input_schema=_EMPTY,
+               description="Las estrategias de la persona: los mandatos firmados (activos o pausados) y las que esperan firma."),
+    types.Tool(name="pausar_estrategia", input_schema={**_EMPTY, "properties": {"mandato_id": {"type": "string"}},
+                                                       "required": ["mandato_id"]},
+               description="Pausa una estrategia: el agente deja de operar con ese mandato."),
+    types.Tool(name="pausar_todo", input_schema=_EMPTY, description="Botón de pánico: pausa todas las estrategias."),
+    types.Tool(name="evaluar_estrategias", input_schema=_EMPTY,
+               description="Le pide al agente (por A2A) que evalúe ya las estrategias firmadas."),
     types.Tool(name="verificar_audit", input_schema=_EMPTY,
                description="Verifica que el audit log esté íntegro (cadena de hashes) y muestra las últimas decisiones."),
 ]
@@ -233,6 +250,46 @@ class Gateway:
         result.content.insert(0, types.TextContent(type="text", text=f"✅ Pedido {pid} aprobado por la persona. "))
         return result
 
+    async def sign(self, asker: Asker, fids: list[str]) -> Any:
+        pending = mandates.pending_signatures()
+        answers = {}
+        for fid in fids:
+            f = pending.get(fid)
+            if not f:
+                continue
+            message = (f"✍️ Revisá y firmá la estrategia.\nLo que pediste: «{f['pedido']}»\nLo que entendió el agente:\n"
+                       + "\n".join(f"• {d}" for d in f["descripcion"]) + f"\nHuella {f['huella'][:12]}")
+            try:
+                answers[fid] = await asker.ask("firma-" + fid, message, SIGN_SCHEMA)
+            except Unavailable:
+                return text(f"⏳ La estrategia {fid} espera tu firma (también te llegó por Telegram).", error=True)
+        if asker.pending:
+            return asker.need(",".join(fids))
+        lines = []
+        for fid, answer in answers.items():
+            if answer == "pendiente":
+                lines.append(f"⏳ {fid}: sigue esperando tu firma.")
+                continue
+            mandate = mandates.resolve_signature(fid, "firmar" if answer == "firmar" else "rechazar", None, "elicitation")
+            lines.append(f"✍️ Firmaste {fid}: mandato {mandate['mandato_id']} activo." if mandate else f"❌ {fid}: no la firmaste.")
+        return text("\n".join(lines) or "No había estrategias para firmar.")
+
+    async def create(self, pedido: str, asker: Asker) -> Any:
+        if asker.state:
+            return await self.sign(asker, asker.state.split(","))
+        before = set(mandates.pending_signatures())
+        try:
+            task = await agent_link.send("interpretar_estrategia", {"pedido": pedido, "hoy": state.now().date().isoformat(),
+                                                                    "anterior": None, "correccion": None})
+        except agent_link.AgentUnavailable as exc:
+            return text(f"🔌 {exc}", error=True)
+        if not agent_link.completed(task):
+            return text(f"El agente no pudo armar la estrategia: {agent_link.status_text(task)}", error=True)
+        new = [f for f in mandates.pending_signatures() if f not in before]
+        if not new:
+            return text("El agente interpretó el pedido pero no pidió la firma de ninguna estrategia.", error=True)
+        return await self.sign(asker, new)
+
     async def review(self, asker: Asker) -> Any:
         items = list(requests.pending().items())
         answers = {}
@@ -295,7 +352,35 @@ class Gateway:
             d = policy.evaluate(who, "place_order", ctx)
             return as_json({"decision": d.action, "motivo": d.reason, "monto_ars": ctx.get("monto_ars")})
         if name == "revisar_pendientes":
-            return await self.review(asker)
+            notices = [f"🔔 {n['mandato_id']}: " + "; ".join(n["razones"]) for n in mandates.take_notices()]
+            signatures = list(mandates.pending_signatures())
+            if signatures:
+                return await self.sign(asker, signatures)
+            result = await self.review(asker)
+            if notices and isinstance(result, types.CallToolResult):
+                result.content.insert(0, types.TextContent(type="text", text="\n".join(notices) + "\n\n"))
+            return result
+        if name == "crear_estrategia":
+            return await self.create(str(args.get("pedido", "")).strip(), asker)
+        if name == "estrategias":
+            return as_json({"mandatos": [{k: m[k] for k in ("mandato_id", "estado", "autonoma", "vence", "huella")}
+                                         | {"pedido": m["pedido"], "nombre": m["estrategia"]["nombre"]}
+                                         for m in mandates.all_().values()],
+                            "esperan_firma": [{"firma_id": f, "pedido": v["pedido"], "descripcion": v["descripcion"]}
+                                              for f, v in mandates.pending_signatures().items()]})
+        if name == "pausar_estrategia":
+            done = mandates.pause([str(args.get("mandato_id", ""))])
+            return text(f"⏸️ Pausada: {done[0]}." if done else "No había un mandato activo con ese id.", error=not done)
+        if name == "pausar_todo":
+            done = mandates.pause([m["mandato_id"] for m in mandates.all_().values()])
+            return text(f"⏸️ Pausé {len(done)} estrategias: {', '.join(done) or 'ninguna estaba activa'}.")
+        if name == "evaluar_estrategias":
+            try:
+                task = await agent_link.send("evaluar_ahora", {"hoy": state.now().date().isoformat()})
+            except agent_link.AgentUnavailable as exc:
+                return text(f"🔌 {exc}", error=True)
+            lines = (agent_link.artifact(task, "evaluacion") or {}).get("lineas") or [agent_link.status_text(task)]
+            return text("El agente evaluó las estrategias:\n" + "\n".join(f"• {x}" for x in lines))
         return as_json({**audit.verify(), "ultimas": audit.entries()[-8:]})
 
 

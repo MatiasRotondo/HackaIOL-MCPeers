@@ -31,15 +31,15 @@ class Asker:
     def state(self) -> str | None:
         return getattr(self.params, "request_state", None)
 
-    async def ask(self, key: str, message: str) -> str | None:
+    async def ask(self, key: str, message: str, schema: dict[str, Any] | None = None) -> str | None:
         if key in self.responses:
             return _decision(self.responses[key])
         try:
-            answer = await self.ctx.session.elicit_form(message, SCHEMA, related_request_id=self.ctx.request_id)
+            answer = await self.ctx.session.elicit_form(message, schema or SCHEMA, related_request_id=self.ctx.request_id)
             return _decision(answer)
         except NoBackChannelError:
             self.pending[key] = types.ElicitRequest(
-                params=types.ElicitRequestFormParams(message=message, requested_schema=SCHEMA))
+                params=types.ElicitRequestFormParams(message=message, requested_schema=schema or SCHEMA))
             return None
         except Exception as exc:
             raise Unavailable(str(exc)) from exc
