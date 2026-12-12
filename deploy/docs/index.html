@@ -34,6 +34,7 @@
   tr:last-child td { border-bottom: 0; }
   .box { background: var(--lavender); border: 1px solid var(--line); border-radius: 1rem; padding: 16px 20px; margin: 12px 0; }
   .muted { color: var(--muted); font-size: 14px; }
+  a { color: var(--violet); font-weight: 600; }
   footer { max-width: 820px; margin: 0 auto; padding: 0 20px 40px; }
   @media (max-width: 600px) { section { padding: 4px 16px 18px; border-radius: 1rem; } header h1 { font-size: 30px; } }
 </style>
@@ -95,6 +96,11 @@
 
 <section><h2>Si algo queda bloqueado</h2>
 <p>Claude te dice qué regla lo bloqueó y por qué. El Gateway no deja esquivarla: por ejemplo, partir una orden para pasar un tope también cuenta en el tope diario.</p>
+</section>
+
+<section><h2>Dashboard del bot de trading</h2>
+<p>El tablero de Grafana muestra en vivo lo que hace el bot de trading sobre la cuenta de prueba: lo ganado en ventas, las posiciones abiertas y la evolución del día.</p>
+<div class="box"><a href="https://mcpeers.summifai.net/dashboard/">https://mcpeers.summifai.net/dashboard/</a></div>
 </section>
 </main>
 <footer><p class="muted">El IOL Gateway informa, simula y ejecuta las reglas que vos definís; no recomienda inversiones. No es asesoramiento financiero (Ley 26.831 / CNV). Proyecto MCPeers · HackaIOL 2026.</p></footer>
