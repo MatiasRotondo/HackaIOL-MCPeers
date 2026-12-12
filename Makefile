@@ -1,6 +1,6 @@
 PY := uv run --quiet python
 
-.PHONY: help setup mock probar gateway probar-gateway reloj horario reglas audit pendientes mise mcp-inspector conexion arbitraje arbitraje-demo arbitraje-probe
+.PHONY: help setup inversiones mock probar gateway probar-gateway reloj horario reglas audit pendientes mise mcp-inspector conexion arbitraje arbitraje-demo arbitraje-probe
 
 help: ## Lista los comandos
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -27,6 +27,9 @@ mcp-inspector: ## Abre el inspector del MCP
 	npx @modelcontextprotocol/inspector
 probar: ## Verifica que el mock responde (URL=http://127.0.0.1:8765/mcp para probarlo por HTTP)
 	$(PY) -m mcpeers.mock.probe $(URL)
+
+inversiones: ## MCP de inversiones (estrategias y señales del agente) en http://127.0.0.1:8769/mcp
+	$(PY) -m mcpeers.inversiones.server --port 8769
 
 gateway: ## IOL Gateway por HTTP en http://127.0.0.1:8766/mcp (PUBLICO=<dominio del túnel> para exponerlo)
 	$(PY) -m mcpeers.gateway.server --port 8766 $(if $(PUBLICO),--public-host $(PUBLICO))
