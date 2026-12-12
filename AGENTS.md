@@ -13,7 +13,7 @@ Instrucciones para cualquier agente de código del equipo (Claude Code, Codex, C
 ## MCP de IOL
 
 - URL real: `https://mcp.invertironline.com` (OAuth). Modos de acceso: *Automático*, *Confirmar operaciones* y *Solo lectura*.
-- API REST: `https://api.iolinversiones.com` (token con `POST /auth/token`, dura 15 min). No hay sandbox: se usa el mock en `/api`.
+- API REST: `https://api.iolinversiones.com` (token con `POST /auth/token`, dura 15 min). La competencia la usa como simulador con la cuenta de prueba [SUPUESTO: lo informó la organización; los precios se mueven en sábado], pero el host es el de producción y el guard lo trata como real (decisión 13). Bonos cada 100 VN (`lot_size` 100), comisión 0,5% por pata, sin IVA ni derechos. El mock en `/api` replica ese formato.
 - Targets (`IOL_TARGET`): `mock` (en proceso), `mock-http` (`make mock`), `sandbox` (simulador de la competencia) y `real`. Para `sandbox` hay que cargar `IOL_API_URL`/`IOL_MCP_URL`, credenciales y el host en `IOL_SANDBOX_HOSTS`. El tipo efectivo lo decide el host de la URL: localhost es mock, un host anotado es sandbox y **cualquier otro es real**, sin importar la etiqueta.
 - Tools core: `get_balance`, `get_portfolio`, `get_asset_quote`, `get_price_history`, `validate_order`, `place_order`, `get_order_status`.
 - No tiene cripto (se usa el CEDEAR IBIT) ni noticias.
