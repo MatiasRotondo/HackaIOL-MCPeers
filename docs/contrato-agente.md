@@ -20,7 +20,7 @@ flowchart LR
 
 Reglas que valen para todos:
 - **El agente nunca habla con IOL**, ni por MCP ni por la API REST: todo dato de mercado y toda orden pasan por el Gateway.
-- **La autonomía la define la persona al firmar** cada estrategia. Si la firma como autónoma, el Gateway ejecuta las órdenes de esa estrategia que entren en su mandato sin pedir aprobación; si no, solo avisa o pide OK.
+- **La autonomía la define la persona al firmar** cada estrategia. Si la firma como autónoma, el Gateway ejecuta las órdenes de esa estrategia que entren en su mandato sin pedir aprobación. Si es manual, el agente igual pide la orden: el Gateway la deja pendiente y se la manda a la persona por **Telegram** para aprobarla o rechazarla.
 - **Los números los calcula el código**; Sonnet solo interpreta pedidos y redacta explicaciones.
 
 ## 1. El agente expone A2A (lo llama el Gateway)
@@ -59,7 +59,7 @@ URL interna `http://inversiones:8769/mcp` (en local `http://127.0.0.1:8769/mcp`)
 | `schema_estrategia` | `{}` | El JSON Schema de una estrategia (para `output_config.format` de Sonnet) |
 | `validar_estrategia` | `{"estrategia": dict}` | `{"valida": bool, "errores": [str], "descripcion": [str]}` |
 | `datos_necesarios` | `{"estrategia": dict, "hoy": str}` | `{"llamadas": [{"tool": str, "args": dict}]}`: qué pedirle al Gateway para evaluarla |
-| `evaluar_estrategia` | `{"estrategia": dict, "datos": {"<tool>:<args>": respuesta}, "hoy": str}` | `{"dispara": bool, "razones": [str], "orden": orden \| null, "nota": str}` |
+| `evaluar_estrategia` | `{"estrategia": dict, "datos": {"<tool>:<args en JSON>": respuesta}, "hoy": str}` (el MCP normaliza la clave: sirve la de `datos_necesarios` o cualquier JSON con las mismas claves) | `{"dispara": bool, "razones": [str], "orden": orden \| null, "nota": str}` |
 | `listar_estrategias` / `guardar_borrador` | | Borradores del agente (lo firmado vive en el Gateway) |
 
 **Schema de una estrategia (v1):**
@@ -95,9 +95,10 @@ sequenceDiagram
             A->>S: datos_necesarios(estrategia)
             A->>G: lecturas de IOL (cotizaciones, historial, saldo)
             A->>S: evaluar_estrategia(estrategia, datos)
-            alt dispara y es autónoma
+            alt dispara
                 A->>G: orden_de_estrategia
-            else dispara y no es autónoma
+                Note over G: autónoma y dentro del mandato → se ejecuta<br/>manual → queda pendiente y llega por Telegram
+            else no se puede armar la orden
                 A->>G: avisar
             end
         end
