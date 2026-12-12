@@ -11,7 +11,8 @@ from mcpeers.a2ui import Surface
 EXTENSION = "io.modelcontextprotocol/ui"
 MIME = "text/html;profile=mcp-app"
 HTML = (Path(__file__).parent / "tarjeta.html").read_text(encoding="utf-8")
-URI = f"ui://mcpeers/tarjeta-{hashlib.sha256(HTML.encode()).hexdigest()[:10]}.html"
+PREFIX = "ui://mcpeers/tarjeta-"
+URI = f"{PREFIX}{hashlib.sha256(HTML.encode()).hexdigest()[:10]}.html"
 META = {"ui": {"resourceUri": URI}, "ui/resourceUri": URI}
 APP_ONLY = {"ui": {"resourceUri": URI, "visibility": ["app"]}}
 SECRET_KEY = "mcpeers/codigos"
@@ -27,8 +28,8 @@ def resource() -> types.Resource:
                           description="Renderer A2UI del IOL Gateway (MCP App)")
 
 
-def read() -> types.ReadResourceResult:
-    return types.ReadResourceResult(contents=[types.TextResourceContents(uri=URI, mime_type=MIME, text=HTML)])
+def read(uri: str = URI) -> types.ReadResourceResult:
+    return types.ReadResourceResult(contents=[types.TextResourceContents(uri=uri, mime_type=MIME, text=HTML)])
 
 
 def card(summary: str, surface: Surface, root: str, secrets: dict[str, str] | None = None,
