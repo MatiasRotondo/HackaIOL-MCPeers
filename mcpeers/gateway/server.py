@@ -12,7 +12,7 @@ import anyio
 from mcp import types
 from mcp.server.lowlevel import Server
 
-from mcpeers.gateway import agent_link, audit, cards, context, iol_link, mandates, notify, policy, requests, state, ui
+from mcpeers.gateway import agent_link, audit, cards, context, iol_link, mandates, notify, policy, requests, state, ui, web
 from mcpeers.gateway.approval import Asker, Unavailable
 from mcpeers.gateway.upstream import Pool, Upstream
 
@@ -607,7 +607,8 @@ def oauth_settings(upstream: Upstream) -> dict[str, Any]:
                                  revocation_options=RevocationOptions(enabled=True)),
             "auth_server_provider": provider, "token_verifier": AgentAwareVerifier(provider),
             "custom_starlette_routes": [Route("/oauth/callback", provider.callback),
-                                        Route("/oauth/usuario", provider.username, methods=["GET", "POST"])]}
+                                        Route("/oauth/usuario", provider.username, methods=["GET", "POST"]),
+                                        Route(web.STYLES_PATH, web.stylesheet)]}
 
 
 def main(argv: list[str]) -> None:

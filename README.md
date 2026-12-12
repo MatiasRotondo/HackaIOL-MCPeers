@@ -186,7 +186,7 @@ curl -s -XPOST localhost:8768/ -H "Authorization: Bearer $GATEWAY_AGENT_TOKEN" \
 uv run python -m pytest tests/test_agent.py                              # tests
 ```
 
-La primera llamada devuelve la tarjeta con los skills; la segunda, una `Task` en `TASK_STATE_COMPLETED` con lo que evaluó; sin el header `Authorization`, un error JSON-RPC. En la terminal del agente aparece una línea por cada estrategia evaluada. `interpretar_estrategia` necesita `ANTHROPIC_API_KEY` y `generar_vista` todavía devuelve `TASK_STATE_FAILED` ("todavía no", etapa 2).
+La primera llamada devuelve la tarjeta con los skills; la segunda, una `Task` en `TASK_STATE_COMPLETED` con lo que evaluó; sin el header `Authorization`, un error JSON-RPC. En la terminal del agente aparece una línea por cada estrategia evaluada. `interpretar_estrategia` necesita `ANTHROPIC_API_KEY`.
 
 ## Varias personas en un mismo Gateway
 

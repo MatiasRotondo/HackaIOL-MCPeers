@@ -29,7 +29,6 @@ aws ssm get-parameters-by-path --region ${region} --path /mcpeers --with-decrypt
   echo "DOMAIN=${domain}"
   echo "AWS_REGION=${region}"
   echo "LOG_GROUP=${log_group}"
-  grep -q '^WORKER_EVENTS_URL=.\+' .env && echo "COMPOSE_PROFILES=worker" || true
 } >> .env
 aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
 docker pull ${app_image}

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import html
 import secrets
 import time
 from typing import Any
@@ -13,7 +12,7 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
-from mcpeers.gateway import audit, iol_link, state
+from mcpeers.gateway import audit, iol_link, state, web
 
 CLIENTS = "oauth_clients.json"
 PENDING = "oauth_pending.json"
@@ -38,25 +37,7 @@ def _update(name: str, change: Any) -> Any:
 
 
 def _page(title: str, message: str, status: int) -> HTMLResponse:
-    body = (f"<!doctype html><meta charset='utf-8'><title>{html.escape(title)}</title>"
-            f"<body style='font-family:sans-serif;max-width:520px;margin:80px auto'><h2>{html.escape(title)}</h2>"
-            f"<p>{html.escape(message)}</p></body>")
-    return HTMLResponse(body, status_code=status)
-
-
-FORM = ("<!doctype html><meta charset='utf-8'><title>Elegí tu usuario</title>"
-        "<body style='font-family:sans-serif;max-width:520px;margin:80px auto'><h2>Elegí tu usuario</h2>"
-        "<p>Es el nombre con el que el Gateway guarda tu conexión con IOL, separada de la de otras personas. "
-        "De 3 a 32 caracteres: letras minúsculas, números, guion y guion bajo.</p>"
-        "<form method='post'><input type='hidden' name='flow' value='{flow}'>"
-        "<input name='username' autofocus required minlength='3' maxlength='32' autocomplete='username' "
-        "pattern='[a-z0-9][a-z0-9_\\-]{{2,31}}' style='font-size:1.1em;padding:6px'> "
-        "<button style='font-size:1.1em;padding:6px 12px'>Continuar a IOL</button></form>{error}</body>")
-
-
-def _form(flow: str, error: str = "", status: int = 200) -> HTMLResponse:
-    note = f"<p style='color:#b00'>{html.escape(error)}</p>" if error else ""
-    return HTMLResponse(FORM.format(flow=html.escape(flow, quote=True), error=note), status_code=status)
+    return web.message(title, message, status)
 
 
 class GatewayAuth:
@@ -82,13 +63,15 @@ class GatewayAuth:
         if not pending or pending["created"] < time.time() - PENDING_TTL:
             return _page("No pude continuar", "El pedido venció. Volvé a conectar el conector desde Claude Desktop.", 400)
         if request.method == "GET":
-            return _form(flow)
+            return web.username_form(flow)
         name = state.clean_username(str(data.get("username", "")))
         if name is None:
-            return _form(flow, "Usuario inválido: de 3 a 32 caracteres, minúsculas, números, guion o guion bajo.", 400)
+            return web.username_form(flow, "Usuario inválido: de 3 a 32 caracteres, minúsculas, números, guion o guion bajo.",
+                                     str(data.get("username", "")), 400)
         if iol_link.linked(name):
             audit.record("usuario_rechazado", usuario=name, motivo="ya está conectado")
-            return _form(flow, "Ese usuario ya tiene una cuenta de IOL conectada. Elegí otro, o pedí que lo desconecten.", 409)
+            return web.username_form(flow, "Ese usuario ya tiene una cuenta de IOL conectada. Elegí otro, o pedí que lo desconecten.",
+                                     name, 409)
         try:
             url = await iol_link.authorize_url(flow, name)
         except Exception as exc:

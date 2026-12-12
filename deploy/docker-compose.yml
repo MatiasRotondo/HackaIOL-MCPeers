@@ -77,20 +77,6 @@ services:
     mem_limit: 384m
     logging: *logging
 
-  worker:
-    <<: *hardening
-    image: ${IMAGE}
-    profiles: [worker]
-    command: ["python", "-m", "mcpeers.worker"]
-    env_file: .env
-    environment:
-      <<: *app-env
-      WORKER_DB: /data/events.db
-    volumes:
-      - worker:/data
-    mem_limit: 384m
-    logging: *logging
-
   caddy:
     <<: *hardening
     image: ${CADDY_IMAGE}
@@ -114,6 +100,5 @@ volumes:
   state:
   agent:
   inversiones:
-  worker:
   caddy_data:
   caddy_config:

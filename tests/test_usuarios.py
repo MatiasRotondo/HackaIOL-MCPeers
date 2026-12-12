@@ -11,7 +11,7 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from mcpeers.gateway import audit, auth, iol_link, mandates, requests, state
+from mcpeers.gateway import audit, auth, iol_link, mandates, requests, state, web
 from mcpeers.gateway.upstream import Pool
 
 STRATEGY = {"nombre": "SPY", "activo": "SPY", "mercado": "BCBA", "lado": "buy", "dia_semana": 0,
@@ -147,7 +147,8 @@ class TestUsernamePage(unittest.TestCase):
         os.environ["GATEWAY_PUBLIC_URL"] = "https://gw.example"
         state.write(auth.PENDING, {"f1": {"client_id": "c", "params": {}, "created": time.time()}})
         self.http = TestClient(Starlette(routes=[
-            Route("/oauth/usuario", auth.GatewayAuth().username, methods=["GET", "POST"])]), follow_redirects=False)
+            Route("/oauth/usuario", auth.GatewayAuth().username, methods=["GET", "POST"]),
+            Route(web.STYLES_PATH, web.stylesheet)]), follow_redirects=False)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -166,6 +167,19 @@ class TestUsernamePage(unittest.TestCase):
         with mock.patch.object(iol_link, "authorize_url", fake):
             r = self.http.post("/oauth/usuario", data={"flow": "f1", "username": "Ana"})
         self.assertEqual((r.status_code, r.headers["location"]), (303, "https://iol.example/auth?state=f1&u=ana"))
+
+    def test_page_links_the_stylesheet_and_it_is_served(self) -> None:
+        page = self.http.get("/oauth/usuario?flow=f1").text
+        self.assertIn(f'href="{web.STYLES_PATH}"', page)
+        css = self.http.get(web.STYLES_PATH)
+        self.assertEqual(css.headers["content-type"].split(";")[0], "text/css")
+        self.assertIn("#6439ff", css.text)
+
+    def test_user_input_is_escaped(self) -> None:
+        r = self.http.post("/oauth/usuario", data={"flow": "f1", "username": '"><script>alert(1)</script>'})
+        self.assertEqual(r.status_code, 400)
+        self.assertNotIn("<script>", r.text)
+        self.assertIn("&lt;script&gt;", r.text)
 
     def test_taken_username_is_rejected(self) -> None:
         iol_link._save_tokens("ana", {"access_token": "A"})

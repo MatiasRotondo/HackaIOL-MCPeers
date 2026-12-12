@@ -12,9 +12,6 @@ setup: ## Instala las dependencias y crea .env si falta
 mock: ## Mock de IOL: MCP en http://127.0.0.1:8765/mcp y API REST en http://127.0.0.1:8765/api
 	$(PY) -m mcpeers.mock.server --port 8765
 
-worker: ## Worker: escucha el WebSocket de market data de IOL, los guarda en SQLite y los despacha
-	$(PY) -m mcpeers.worker
-
 mise: ## Prepara el entorno con mise: instala Python y uv, crea el .venv y sincroniza dependencias
 	@command -v mise >/dev/null || (echo "Falta mise: brew install mise (o https://mise.jdx.dev/getting-started.html)" && exit 1)
 	mise trust --quiet

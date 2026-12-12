@@ -12,7 +12,6 @@ flowchart LR
             CA["Caddy<br/>TLS Let's Encrypt · rate limit<br/>headers de seguridad"] --> G["IOL Gateway"]
             G <-- "A2A con token<br/>(red interna)" --> A["Agente de inversiones<br/>sin puertos"]
             A --> I["MCP de inversiones<br/>sin puertos"]
-            W["Worker (opcional)<br/>sin puertos"]
             V[("/data<br/>estado y tokens")]
         end
     end
@@ -76,7 +75,6 @@ make config KEY=IOL_TARGET VALUE=real          # mock | sandbox | real
 make config KEY=IOL_MCP_URL VALUE=https://...
 make secreto KEY=IOL_PASSWORD                  # lo pide por teclado
 make config KEY=ACCESS VALUE=oauth             # cuando el Gateway exija OAuth
-make config KEY=WORKER_EVENTS_URL VALUE=https://...   # activa el worker
 ```
 
 **Variables que reciben siempre los contenedores:** `GATEWAY_PUBLIC_URL=https://mcpeers.summifai.net`, `GATEWAY_PUBLIC_HOST`, `GATEWAY_STATE=/data` y `GATEWAY_SECRET_KEY` (para cifrar los tokens guardados). El código solo puede escribir en `/data` y `/tmp`.

@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from typing import Any
+from unittest import mock
 
 from starlette.testclient import TestClient
 
@@ -149,13 +150,18 @@ class TestA2A(unittest.TestCase):
         out = self.send("interpretar_estrategia", {"pedido": "x"})["result"]["task"]
         self.assertEqual(out["status"]["state"], "TASK_STATE_FAILED")
 
-    def test_generar_vista_not_yet(self) -> None:
-        out = self.send("generar_vista", {"pedido": "x"})["result"]["task"]
-        self.assertEqual(out["status"]["state"], "TASK_STATE_FAILED")
-        self.assertIn("todavía no", out["status"]["message"]["parts"][0]["text"])
+    def test_generar_vista_returns_the_view_artifact(self) -> None:
+        async def build(request: str, today: str, gateway: Any) -> dict[str, Any]:
+            return {"a2ui": [], "resumen": request}
+
+        with mock.patch.object(a2a.views, "build", build):
+            out = self.send("generar_vista", {"pedido": "x"})["result"]["task"]
+        self.assertEqual(out["status"]["state"], "TASK_STATE_COMPLETED")
+        self.assertEqual(out["artifacts"][0]["name"], "vista")
+        self.assertEqual(out["artifacts"][0]["parts"][0]["data"]["resumen"], "x")
 
     def test_get_task(self) -> None:
-        task_id = self.send("generar_vista", {})["result"]["task"]["id"]
+        task_id = self.send("otro", {})["result"]["task"]["id"]
         body = {"jsonrpc": "2.0", "id": 2, "method": "GetTask", "params": {"id": task_id}}
         self.assertEqual(self.http.post("/", json=body, headers=self.auth).json()["result"]["id"], task_id)
 

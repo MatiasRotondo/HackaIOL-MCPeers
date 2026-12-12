@@ -1,0 +1,10 @@
+<h1>Elegí tu usuario</h1>
+<p>Es el nombre con el que el Gateway guarda tu conexión con IOL, separada de la de otras personas.</p>
+$error
+<form method="post">
+<input type="hidden" name="flow" value="$flow">
+<label for="username">Usuario</label>
+<input id="username" name="username" type="text" value="$username" placeholder="por ejemplo, ana_perez" required autofocus minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[a-z0-9][a-z0-9_\-]{2,31}">
+<p class="ayuda">De 3 a 32 caracteres: letras minúsculas, números, guion y guion bajo.</p>
+<button type="submit">Continuar a IOL</button>
+</form>

@@ -28,7 +28,7 @@ SKILLS = [
      "description": "Evalúa en el momento las estrategias firmadas y vigentes, y pide o avisa lo que corresponda.",
      "tags": ["estrategias"]},
     {"id": "generar_vista", "name": "Generar vista",
-     "description": "Arma una vista en A2UI (etapa 2, todavía no disponible).", "tags": ["ui"]},
+     "description": "Arma una vista en A2UI con los datos de la persona.", "tags": ["ui"]},
 ]
 
 

@@ -9,7 +9,6 @@ state/
 *.log
 .DS_Store
 .claude/settings.local.json
-events.db*
 infra/.terraform/
 infra/*.tfstate*
 infra/.terraform.lock.hcl.bak
