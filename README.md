@@ -128,6 +128,33 @@ Tests unitarios y end-to-end (12 tests):
 uv run python -m unittest discover -s tests -v
 ```
 
+## Bot de trading del simulador y dashboard
+
+Aparte del Gateway, [`trading/`](trading/) tiene el bot que operó en la competencia del simulador. Usa la API REST (`IOLApi`), y sus datos y logs quedan en `state/trading/`, fuera de git.
+
+- **Estrategia** ([`trading/aggressive.py`](trading/aggressive.py)): cada activo tiene un precio habitual, que es un promedio exponencial de los últimos minutos con vida media de 15 min. Cuando el precio de venta cae 0,6 % por debajo, el bot compra en lotes de 1 M ARS o 800 USD, con hasta 10 posiciones en pesos y 6 en dólares. Enseguida deja una venta pasiva 1,15 % arriba, que cubre el 1 % de comisiones de ida y vuelta. A las 16:56 vende las posiciones en dólares y a las 16:58 cancela las órdenes pendientes.
+- **Habilitación:** opera solo con `IOL_LIVE=1` y `TRADING_AUTONOMOUS=1` en `.env` (decisión 24). Sin esas dos variables, `Broker.order` falla.
+
+```bash
+.venv/bin/python -u -m trading.aggressive >> state/trading/aggressive.stdout 2>&1
+```
+
+**Dashboard (Grafana en Docker).** El exportador vuelca los ticks, las operaciones de la API y los eventos del bot a una SQLite. Cada 3 s publica una copia de esa base en `state/trading/dash/`, y Grafana la lee con el plugin `frser-sqlite-datasource`.
+
+```bash
+.venv/bin/python -u -m trading.dashboard.exporter &
+cd trading/dashboard && docker compose up -d
+```
+
+Se abre en <http://localhost:3000>, sin login. Muestra:
+
+- lo ganado en ventas (realizado);
+- qué está haciendo el bot;
+- las posiciones abiertas con su resultado por realizar;
+- un radar con la distancia de cada precio a su precio habitual.
+
+El JSON del dashboard se regenera con `.venv/bin/python -m trading.dashboard.build_dashboard`. Para comprobar que anda, `curl -s localhost:3000/api/datasources/uid/trading/health` tiene que responder `"status":"OK"`.
+
 ## El agente de inversiones
 
 Vive en [`mcpeers/agent/`](mcpeers/agent/). Corre 24/7 detrás del Gateway: cada `AGENT_EVERY` segundos pide los mandatos firmados, los evalúa con el MCP de inversiones ([`mcpeers/inversiones/`](mcpeers/inversiones/), a lo sumo una vez por día) y, si se cumplen, le pide la orden al Gateway. Si el mandato es autónomo, el Gateway la ejecuta; si es manual, queda pendiente y te llega por Telegram. Además expone A2A en `:8768` para interpretar pedidos con Claude Sonnet 5.5. No tiene acceso a IOL. El contrato completo está en [`docs/contrato-agente.md`](docs/contrato-agente.md).
