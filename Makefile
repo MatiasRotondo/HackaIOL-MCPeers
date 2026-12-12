@@ -1,6 +1,6 @@
 PY := uv run --quiet python
 
-.PHONY: help setup mock probar gateway probar-gateway reloj reglas audit pendientes mise mcp-inspector
+.PHONY: help setup mock probar gateway probar-gateway reloj reglas audit pendientes mise mcp-inspector conexion
 
 help: ## Lista los comandos
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -9,7 +9,7 @@ setup: ## Instala las dependencias y crea .env si falta
 	uv sync
 	@test -f .env || cp .env.example .env
 
-mock: ## Mock del MCP de IOL por HTTP en http://127.0.0.1:8765/mcp
+mock: ## Mock de IOL: MCP en http://127.0.0.1:8765/mcp y API REST en http://127.0.0.1:8765/api
 	$(PY) -m mcpeers.mock.server --port 8765
 
 worker: ## Worker: escucha eventos SSE de WORKER_EVENTS_URL, los guarda en SQLite y los despacha
@@ -45,3 +45,6 @@ audit: ## Verifica la cadena del audit log y muestra las últimas entradas
 
 pendientes: ## Lista los pedidos que esperan aprobación
 	$(PY) -m mcpeers.gateway.cli pendientes
+
+conexion: ## Prueba la conexión a IOL por MCP y por API (TARGET=mock|mock-http|sandbox|real; sandbox y real solo leen)
+	$(PY) -m mcpeers.iol.probe $(TARGET)

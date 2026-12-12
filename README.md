@@ -61,7 +61,7 @@ Abrí `.env` y completá `ANTHROPIC_API_KEY`. El resto ya viene listo para el de
 make mock
 ```
 
-Queda escuchando en `http://127.0.0.1:8765/mcp`. Tiene las tools core de IOL con datos sintéticos, porque el sábado no hay mercado y las cuentas reales son de plata real.
+Queda escuchando en `http://127.0.0.1:8765/mcp` (MCP) y en `http://127.0.0.1:8765/api` (API REST). Los dos usan la misma cuenta simulada, con datos sintéticos, porque el sábado no hay mercado y las cuentas reales son de plata real.
 
 **4. Verificar que anda**
 
@@ -103,6 +103,42 @@ make gateway PUBLICO=<dominio-del-túnel>            # el Gateway acepta ese dom
 
 En Claude Desktop: **Settings → Connectors → Add custom connector** con `https://<dominio-del-túnel>/mcp`. Probá pedirle *"Comprá 2 SPY"*: el Gateway te muestra un formulario para aprobarla, que Claude no puede responder por vos.
 
+## Conexión a IOL por MCP y por API
+
+`mcpeers/iol/` tiene los dos clientes: `IOLClient` (MCP de IOL) y `IOLApi` (API REST, con token que se renueva solo). `IOL_TARGET` elige contra qué se conectan:
+
+| `IOL_TARGET` | Contra qué | Órdenes |
+|---|---|---|
+| `mock` | Mock en el mismo proceso | Permitidas (simuladas) |
+| `mock-http` | Mock de `make mock` | Permitidas (simuladas) |
+| `sandbox` | Simulador de la competencia | Permitidas (plata ficticia) [SUPUESTO] |
+| `real` | Cuenta real | Bloqueadas salvo `IOL_LIVE=1` y aprobación humana |
+
+El tipo efectivo lo decide **el host de la URL**, no la etiqueta: localhost es mock, un host anotado en `IOL_SANDBOX_HOSTS` es sandbox y cualquier otro host es real.
+
+**Probarlo contra el mock**
+
+```bash
+make conexion
+```
+
+Tiene que mostrar, con ✅, una cotización, saldo, una orden estimada, una ejecutada, una pendiente que se cancela y que el MCP ve la orden que entró por la API.
+
+**Conectarse al simulador de la competencia**
+
+Completá en `.env`:
+
+```bash
+IOL_TARGET=sandbox
+IOL_API_URL=https://<url-de-la-api-del-simulador>
+IOL_MCP_URL=https://<url-del-mcp-del-simulador>   # si dan MCP
+IOL_SANDBOX_HOSTS=<host-del-simulador>
+IOL_USERNAME=<usuario>
+IOL_PASSWORD=<contraseña>
+```
+
+y corré `TARGET=sandbox make conexion`. Solo lee: muestra cotización, saldo y posiciones tal como las devuelve el simulador, para compararlas con el mock (sus respuestas son [SUPUESTO]). El MCP se autoriza por OAuth en el navegador; el callback usa el puerto 8767 (`IOL_OAUTH_PORT`).
+
 ## Las reglas
 
 Viven en [`mcpeers/gateway/reglas.cedar`](mcpeers/gateway/reglas.cedar), escritas en Cedar. Cada una lleva un `@id` y un `@reason`, que es lo que se le explica a la persona. Se evalúan **fuera del modelo de IA** y, si algo falla, la respuesta es *deny*.
@@ -126,8 +162,9 @@ Los montos son `[ILUSTRATIVO]` y se cambian en `state/parametros.json`. Cada dec
 |---|---|
 | `make help` | Lista los comandos |
 | `make setup` | Instala todo y crea `.env` |
-| `make mock` | Levanta el mock del MCP de IOL en el puerto 8765 |
+| `make mock` | Levanta el mock de IOL (MCP y API REST) en el puerto 8765 |
 | `make probar [URL=…]` | Verifica que el mock responde |
+| `make conexion [TARGET=…]` | Prueba la conexión a IOL por MCP y por API (`sandbox` y `real` solo leen) |
 | `make gateway [PUBLICO=…]` | Levanta el IOL Gateway en el puerto 8766 |
 | `make probar-gateway [URL=…]` | Verifica las reglas del Gateway |
 | `make reloj [HORA=…]` | Fija el reloj del demo (sin `HORA`, vuelve a la hora real) |
@@ -140,7 +177,8 @@ Los montos son `[ILUSTRATIVO]` y se cambian en `state/parametros.json`. Cada dec
 | Carpeta o archivo | Qué es |
 |---|---|
 | `mcpeers/gateway/` | El IOL Gateway: reglas Cedar (`reglas.cedar`, `policy.py`), contexto de cada orden, aprobaciones con código de un uso, audit log y el servidor MCP (`server.py`) |
-| `mcpeers/mock/` | Mock del MCP de IOL: saldo, cartera, cotización, historial, validar y colocar órdenes (simuladas) |
+| `mcpeers/mock/` | Mock de IOL: el MCP (tools core) y la API REST (`/api`) sobre la misma cuenta sintética, para desarrollar sin plata real ni mercado |
+| `mcpeers/iol/` | Conexión a IOL: cliente MCP (`client.py`, OAuth para el real) y cliente de la API REST (`api.py`), con el guard aplicado a las operaciones |
 | `mcpeers/guard/` | Guard para Claude Code: bloquea las órdenes contra la cuenta real mientras desarrollamos |
 | `docs/` | Arquitectura y decisiones |
 | `.mcp.json` | Servidores MCP para Claude Code: el Gateway (`iol-gateway`), el mock (`iol-mock`) y el real (`iol`, en *Solo lectura*) |
@@ -154,6 +192,8 @@ Los montos son `[ILUSTRATIVO]` y se cambian en `state/parametros.json`. Cada dec
 | `uv: command not found` | Instalá uv con el comando de arriba y abrí una terminal nueva |
 | `address already in use` al correr `make mock` | Ya hay algo en el puerto 8765: cerralo o corré `uv run python -m mcpeers.mock.server --port 8770` |
 | `make probar` falla con `URL=…` | Revisá que `make mock` siga corriendo en otra terminal |
+| `TargetError: … no está en IOL_SANDBOX_HOSTS` | Agregá el host del simulador a `IOL_SANDBOX_HOSTS` en `.env` |
+| `OperationBlocked` en el simulador | El host no está anotado como sandbox y se trata como real: revisá `IOL_SANDBOX_HOSTS` |
 | Una orden queda bloqueada por `horario` | Fijá el reloj del demo: `make reloj HORA=2026-12-14T11:05:00` |
 | Claude Desktop no conecta al Gateway | Revisá que `make gateway` tenga `PUBLICO=` con el dominio del túnel y que la URL termine en `/mcp` |
 

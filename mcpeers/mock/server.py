@@ -7,7 +7,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from mcpeers.mock import market
+from mcpeers.mock import market, rest
 
 DISCLAIMER = "Datos ILUSTRATIVOS del mock: no es la cuenta real ni el mercado real."
 
@@ -73,6 +73,7 @@ def build() -> MCPServer:
             raise ToolError(f"No existe la orden {order_id}")
         return account.orders[order_id]
 
+    rest.register(mcp, account)
     return mcp
 
 
@@ -85,7 +86,8 @@ def main(argv: list[str]) -> None:
     if a.stdio:
         server.run()
         return
-    print(f"[iol-mock] http://127.0.0.1:{a.port}/mcp", file=sys.stderr)
+    print(f"[iol-mock] MCP en http://127.0.0.1:{a.port}/mcp", file=sys.stderr)
+    print(f"[iol-mock] API REST en http://127.0.0.1:{a.port}{rest.PREFIX}", file=sys.stderr)
     server.run(transport="streamable-http", host="127.0.0.1", port=a.port)
 
 

@@ -13,6 +13,8 @@ Instrucciones para cualquier agente de código del equipo (Claude Code, Codex, C
 ## MCP de IOL
 
 - URL real: `https://mcp.invertironline.com` (OAuth). Modos de acceso: *Automático*, *Confirmar operaciones* y *Solo lectura*.
+- API REST: `https://api.iolinversiones.com` (token con `POST /auth/token`, dura 15 min). No hay sandbox: se usa el mock en `/api`.
+- Targets (`IOL_TARGET`): `mock` (en proceso), `mock-http` (`make mock`), `sandbox` (simulador de la competencia) y `real`. Para `sandbox` hay que cargar `IOL_API_URL`/`IOL_MCP_URL`, credenciales y el host en `IOL_SANDBOX_HOSTS`. El tipo efectivo lo decide el host de la URL: localhost es mock, un host anotado es sandbox y **cualquier otro es real**, sin importar la etiqueta.
 - Tools core: `get_balance`, `get_portfolio`, `get_asset_quote`, `get_price_history`, `validate_order`, `place_order`, `get_order_status`.
 - No tiene cripto (se usa el CEDEAR IBIT) ni noticias.
 
@@ -35,6 +37,7 @@ Instrucciones para cualquier agente de código del equipo (Claude Code, Codex, C
 
 ```bash
 make setup                          # instalar y crear .env
-make mock                           # mock del MCP de IOL en :8765
+make mock                           # mock de IOL en :8765 (MCP en /mcp, API REST en /api)
 make probar [URL=…]                 # verificar que el mock responde
+make conexion [TARGET=…]            # probar MCP + API contra el target (sandbox y real solo leen)
 ```
