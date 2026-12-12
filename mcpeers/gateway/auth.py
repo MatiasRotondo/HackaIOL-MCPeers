@@ -1,0 +1,139 @@
+from __future__ import annotations
+
+import hashlib
+import html
+import secrets
+import time
+from typing import Any
+
+from mcp.server.auth.provider import (AccessToken, AuthorizationCode, AuthorizationParams, AuthorizeError,
+                                      RefreshToken, construct_redirect_uri)
+from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, RedirectResponse, Response
+
+from mcpeers.gateway import audit, iol_link, state
+
+CLIENTS = "oauth_clients.json"
+PENDING = "oauth_pending.json"
+CODES = "oauth_codes.json"
+TOKENS = "oauth_tokens.json"
+ACCESS_TTL = 8 * 3600
+REFRESH_TTL = 30 * 24 * 3600
+CODE_TTL = 300
+SUBJECT = "iol"
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _update(name: str, change: Any) -> Any:
+    with state.locked():
+        data = state.read(name, {})
+        result = change(data)
+        state.write(name, data)
+    return result
+
+
+def _page(title: str, message: str, status: int) -> HTMLResponse:
+    body = (f"<!doctype html><meta charset='utf-8'><title>{html.escape(title)}</title>"
+            f"<body style='font-family:sans-serif;max-width:520px;margin:80px auto'><h2>{html.escape(title)}</h2>"
+            f"<p>{html.escape(message)}</p></body>")
+    return HTMLResponse(body, status_code=status)
+
+
+class GatewayAuth:
+    async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
+        raw = state.read(CLIENTS, {}).get(client_id)
+        return OAuthClientInformationFull.model_validate(raw) if raw else None
+
+    async def register_client(self, client_info: OAuthClientInformationFull) -> None:
+        raw = client_info.model_dump(mode="json", exclude_none=True)
+        _update(CLIENTS, lambda d: d.__setitem__(client_info.client_id, raw))
+        audit.record("cliente_registrado", cliente=client_info.client_name, client_id=client_info.client_id)
+
+    async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
+        flow = secrets.token_urlsafe(24)
+        try:
+            url = await iol_link.authorize_url(flow)
+        except Exception as exc:
+            raise AuthorizeError("server_error", f"No pude iniciar el login con IOL: {exc}") from exc
+        record = {"client_id": client.client_id, "params": params.model_dump(mode="json"), "created": time.time()}
+        _update(PENDING, lambda d: d.__setitem__(flow, record))
+        return url
+
+    async def callback(self, request: Request) -> Response:
+        flow = request.query_params.get("state", "")
+        pending = _update(PENDING, lambda d: d.pop(flow, None))
+        if not pending:
+            return _page("No pude completar la conexión", "El pedido venció o no es de este Gateway. Volvé a conectar "
+                                                          "el conector desde Claude Desktop.", 400)
+        params = AuthorizationParams.model_validate(pending["params"])
+        if "code" not in request.query_params:
+            error = request.query_params.get("error", "access_denied")
+            return RedirectResponse(construct_redirect_uri(str(params.redirect_uri), error=error, state=params.state), 302)
+        try:
+            await iol_link.complete(request.query_params["code"], flow)
+        except Exception as exc:
+            return _page("IOL no autorizó la conexión", str(exc), 502)
+        code = secrets.token_urlsafe(32)
+        grant = AuthorizationCode(code=code, scopes=params.scopes or [], expires_at=time.time() + CODE_TTL,
+                                  client_id=pending["client_id"], code_challenge=params.code_challenge,
+                                  redirect_uri=params.redirect_uri,
+                                  redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
+                                  resource=params.resource, subject=SUBJECT)
+        _update(CODES, lambda d: d.__setitem__(_hash(code), grant.model_dump(mode="json")))
+        audit.record("cuenta_iol_conectada", client_id=pending["client_id"])
+        return RedirectResponse(construct_redirect_uri(str(params.redirect_uri), code=code, state=params.state), 302)
+
+    async def load_authorization_code(self, client: OAuthClientInformationFull, authorization_code: str
+                                      ) -> AuthorizationCode | None:
+        raw = state.read(CODES, {}).get(_hash(authorization_code))
+        if not raw or raw["client_id"] != client.client_id or raw["expires_at"] < time.time():
+            return None
+        return AuthorizationCode.model_validate(raw)
+
+    def _issue(self, client_id: str, scopes: list[str], resource: str | None) -> OAuthToken:
+        access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        now = int(time.time())
+        common = {"client_id": client_id, "scopes": scopes, "resource": resource, "subject": SUBJECT}
+
+        def store(d: dict[str, Any]) -> None:
+            d[_hash(access)] = {"kind": "access", "token": access, "expires_at": now + ACCESS_TTL, **common}
+            d[_hash(refresh)] = {"kind": "refresh", "token": refresh, "expires_at": now + REFRESH_TTL, **common}
+
+        _update(TOKENS, store)
+        return OAuthToken(access_token=access, expires_in=ACCESS_TTL, refresh_token=refresh,
+                          scope=" ".join(scopes) or None)
+
+    async def exchange_authorization_code(self, client: OAuthClientInformationFull,
+                                          authorization_code: AuthorizationCode) -> OAuthToken:
+        _update(CODES, lambda d: d.pop(_hash(authorization_code.code), None))
+        return self._issue(client.client_id, authorization_code.scopes, authorization_code.resource)
+
+    def _load(self, token: str, kind: str) -> dict[str, Any] | None:
+        raw = state.read(TOKENS, {}).get(_hash(token))
+        if not raw or raw["kind"] != kind or raw["expires_at"] < time.time():
+            return None
+        return raw
+
+    async def load_refresh_token(self, client: OAuthClientInformationFull, refresh_token: str) -> RefreshToken | None:
+        raw = self._load(refresh_token, "refresh")
+        if not raw or raw["client_id"] != client.client_id:
+            return None
+        return RefreshToken.model_validate({k: v for k, v in raw.items() if k != "kind"})
+
+    async def exchange_refresh_token(self, client: OAuthClientInformationFull, refresh_token: RefreshToken,
+                                     scopes: list[str]) -> OAuthToken:
+        _update(TOKENS, lambda d: d.pop(_hash(refresh_token.token), None))
+        return self._issue(client.client_id, scopes or refresh_token.scopes, refresh_token.resource)
+
+    async def load_access_token(self, token: str) -> AccessToken | None:
+        raw = self._load(token, "access")
+        if not raw or not iol_link.linked():
+            return None
+        return AccessToken.model_validate({k: v for k, v in raw.items() if k != "kind"})
+
+    async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
+        _update(TOKENS, lambda d: d.pop(_hash(token.token), None))
