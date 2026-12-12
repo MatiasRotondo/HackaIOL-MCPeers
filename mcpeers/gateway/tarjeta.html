@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --violeta: #6439FF; --azul: #06083F; --fondo: #F4F4FF; --borde: #E3E1F5; --texto: #1B1D3A; --suave: #5B5E7E;
+          --ok: #0E9F6E; --mal: #D92D20; --alerta: #B54708; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+         color: var(--texto); background: transparent; }
+  #root { padding: 4px; }
+  .card { background: #fff; border: 1px solid var(--borde); border-radius: 14px; padding: 16px 18px;
+          box-shadow: 0 1px 2px rgba(6, 8, 63, .06); }
+  .card .card { box-shadow: none; background: var(--fondo); border-color: transparent; padding: 12px 14px; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .row > .metric { flex: 1 1 120px; }
+  .h1, .h2, .h3 { color: var(--azul); font-weight: 750; margin: 0; }
+  .h1 { font-size: 20px; } .h2 { font-size: 17px; } .h3 { font-size: 15px; }
+  .h4, .h5 { color: var(--azul); font-weight: 650; margin: 0; font-size: 14px; }
+  .body { margin: 0; white-space: pre-wrap; }
+  .caption { margin: 0; color: var(--suave); font-size: 12px; }
+  hr { border: 0; border-top: 1px solid var(--borde); margin: 2px 0; width: 100%; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 650;
+           background: var(--fondo); color: var(--violeta); }
+  .badge.ok { background: #E7F6EF; color: var(--ok); } .badge.mal { background: #FDECEA; color: var(--mal); }
+  .badge.alerta { background: #FEF3E2; color: var(--alerta); }
+  .metric { background: var(--fondo); border-radius: 10px; padding: 8px 12px; }
+  .metric .l { color: var(--suave); font-size: 12px; } .metric .v { color: var(--azul); font-weight: 750; font-size: 16px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th { text-align: left; color: var(--suave); font-weight: 600; border-bottom: 1px solid var(--borde); padding: 6px 8px; }
+  td { border-bottom: 1px solid var(--borde); padding: 6px 8px; }
+  button { font: inherit; font-weight: 650; border-radius: 10px; padding: 9px 18px; cursor: pointer;
+           border: 1px solid var(--violeta); background: #fff; color: var(--violeta); }
+  button.primary { background: var(--violeta); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .estado { margin-top: 10px; font-weight: 650; color: var(--azul); }
+  svg { width: 100%; height: auto; display: block; }
+  .vacio { color: var(--suave); padding: 12px; }
+</style>
+</head>
+<body>
+<div id="root"><div class="vacio">Cargando…</div></div>
+<script>
+(() => {
+  const ACTIONS = {
+    firmar: ["decidir_firma", c => ({ firma_id: c.firma_id, decision: "firmar" }), "firma_id"],
+    rechazar_firma: ["decidir_firma", c => ({ firma_id: c.firma_id, decision: "rechazar" }), "firma_id"],
+    aprobar: ["decidir_pedido", c => ({ pedido: c.pedido, decision: "aprobar" }), "pedido"],
+    rechazar_pedido: ["decidir_pedido", c => ({ pedido: c.pedido, decision: "rechazar" }), "pedido"],
+    pausar: ["pausar_estrategia", c => ({ mandato_id: c.mandato_id }), null]
+  };
+  let nextId = 1, codes = {};
+  const pending = new Map();
+  const root = document.getElementById("root");
+
+  function send(msg) { window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*"); }
+  function request(method, params) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); send({ id, method, params }); });
+  }
+  function resize() {
+    send({ method: "ui/notifications/size-changed",
+           params: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight } });
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function lit(v) { return v && typeof v === "object" ? (v.literalString ?? v.literalNumber ?? "") : (v ?? ""); }
+
+  function chart(p) {
+    const series = (p.series || []).slice(0, 4), W = 560, H = 200, pad = 28;
+    const pts = series.flatMap(s => s.points || []);
+    if (!pts.length) return el("div", "caption", "Sin datos para graficar.");
+    const ys = pts.map(q => +q.y), min = Math.min(...ys), max = Math.max(...ys), n = Math.max(...series.map(s => (s.points || []).length));
+    const x = i => pad + (W - 2 * pad) * (n > 1 ? i / (n - 1) : .5);
+    const y = v => H - pad - (H - 2 * pad) * (max === min ? .5 : (v - min) / (max - min));
+    const colors = ["#6439FF", "#0E9F6E", "#F79009", "#06083F"];
+    let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
+    svg += `<text x="${pad}" y="14" font-size="11" fill="#5B5E7E">${max.toLocaleString("es-AR")}</text>`;
+    svg += `<text x="${pad}" y="${H - 6}" font-size="11" fill="#5B5E7E">${min.toLocaleString("es-AR")}</text>`;
+    series.forEach((s, k) => {
+      const ps = s.points || [];
+      if (p.kind === "bar") {
+        const w = Math.max(2, (W - 2 * pad) / Math.max(n, 1) * .6 / series.length);
+        ps.forEach((q, i) => { const top = y(+q.y); svg += `<rect x="${x(i) - w / 2 + k * w}" y="${top}" width="${w}" height="${H - pad - top}" fill="${colors[k]}" rx="2"/>`; });
+      } else {
+        svg += `<polyline fill="none" stroke="${colors[k]}" stroke-width="2.5" points="${ps.map((q, i) => `${x(i)},${y(+q.y)}`).join(" ")}"/>`;
+      }
+    });
+    svg += "</svg>";
+    const box = el("div", "col");
+    if (p.title) box.appendChild(el("p", "h4", p.title));
+    const holder = el("div"); holder.innerHTML = svg; box.appendChild(holder);
+    const first = (series[0]?.points || [])[0], last = (series[0]?.points || []).slice(-1)[0];
+    if (first && last) box.appendChild(el("p", "caption", `${first.x} → ${last.x}` + (series.length > 1 ? " · " + series.map(s => s.name).join(", ") : "")));
+    return box;
+  }
+
+  function render(messages) {
+    const comps = {}, update = (messages || []).find(m => m.surfaceUpdate)?.surfaceUpdate;
+    const begin = (messages || []).find(m => m.beginRendering)?.beginRendering;
+    (update?.components || []).forEach(c => comps[c.id] = c.component);
+    const seen = new Set();
+    function build(id) {
+      if (!comps[id] || seen.has(id)) return el("span");
+      seen.add(id);
+      const [kind, p] = Object.entries(comps[id])[0];
+      const kids = () => (p.children?.explicitList || []).map(build);
+      switch (kind) {
+        case "Column": { const e = el("div", "col"); kids().forEach(k => e.appendChild(k)); return e; }
+        case "Row": { const e = el("div", "row"); kids().forEach(k => e.appendChild(k)); return e; }
+        case "Card": { const e = el("div", "card"); e.appendChild(build(p.child)); return e; }
+        case "Text": return el(p.usageHint && /^h[1-5]$/.test(p.usageHint) ? "p" : "p", p.usageHint || "body", lit(p.text));
+        case "Divider": return el("hr");
+        case "Badge": return el("span", "badge " + (p.tone || ""), p.text);
+        case "Metric": { const e = el("div", "metric"); e.appendChild(el("div", "l", p.label)); e.appendChild(el("div", "v", p.value)); return e; }
+        case "Table": {
+          const t = el("table"), hr = el("tr");
+          (p.columns || []).forEach(c => hr.appendChild(el("th", null, c)));
+          t.appendChild(hr);
+          (p.rows || []).forEach(r => { const tr = el("tr"); r.forEach(c => tr.appendChild(el("td", null, c))); t.appendChild(tr); });
+          return t;
+        }
+        case "Chart": return chart(p);
+        case "Button": {
+          const ctx = Object.fromEntries((p.action?.context || []).map(x => [x.key, lit(x.value)]));
+          const b = el("button", p.primary ? "primary" : "");
+          b.appendChild(build(p.child).cloneNode(true).childNodes[0] || document.createTextNode(""));
+          b.onclick = () => act(p.action?.name, ctx, b);
+          return b;
+        }
+      }
+      return el("span");
+    }
+    root.innerHTML = "";
+    root.appendChild(begin ? build(begin.root) : el("div", "vacio", "Sin contenido."));
+    resize();
+  }
+
+  async function act(name, ctx, button) {
+    const spec = ACTIONS[name];
+    if (!spec) return;
+    const [tool, args, codeKey] = spec;
+    const params = args(ctx);
+    if (codeKey) params.codigo = codes[ctx[codeKey]] || "";
+    root.querySelectorAll("button").forEach(b => b.disabled = true);
+    try {
+      const res = await request("tools/call", { name: tool, arguments: params });
+      if (res?.structuredContent?.a2ui) { show(res); return; }
+      const msg = (res?.content || []).filter(c => c.type === "text").map(c => c.text).join(" ");
+      root.appendChild(el("div", "estado", msg || "Listo."));
+    } catch (e) {
+      root.appendChild(el("div", "estado", "No se pudo: " + (e?.message || e)));
+      root.querySelectorAll("button").forEach(b => b.disabled = false);
+    }
+    resize();
+  }
+
+  function show(result) {
+    codes = { ...codes, ...((result?._meta || {})["mcpeers/codigos"] || {}) };
+    if (result?.structuredContent?.a2ui) render(result.structuredContent.a2ui);
+    else root.innerHTML = '<div class="vacio">Sin tarjeta para mostrar.</div>';
+  }
+
+  window.addEventListener("message", ev => {
+    const m = ev.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.id !== undefined && pending.has(m.id) && (m.result !== undefined || m.error !== undefined)) {
+      const p = pending.get(m.id); pending.delete(m.id);
+      m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result);
+      return;
+    }
+    if (m.method === "ui/notifications/tool-result") show(m.params);
+  });
+
+  new ResizeObserver(resize).observe(document.body);
+  request("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "mcpeers-tarjeta", version: "1.0.0" },
+                             appCapabilities: {} })
+    .then(() => send({ method: "ui/notifications/initialized", params: {} }))
+    .catch(() => {});
+})();
+</script>
+</body>
+</html>
