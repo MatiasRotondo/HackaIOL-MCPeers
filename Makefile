@@ -1,6 +1,6 @@
 PY := uv run --quiet python
 
-.PHONY: help setup mock probar gateway probar-gateway reloj horario reglas audit pendientes mise mcp-inspector conexion
+.PHONY: help setup mock probar gateway probar-gateway reloj horario reglas audit pendientes mise mcp-inspector conexion arbitraje arbitraje-demo
 
 help: ## Lista los comandos
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -51,3 +51,9 @@ pendientes: ## Lista los pedidos que esperan aprobación
 
 conexion: ## Prueba la conexión a IOL por MCP y por API (TARGET=mock|mock-http|sandbox|real; sandbox y real solo leen)
 	$(PY) -m mcpeers.iol.probe $(TARGET)
+
+arbitraje: ## Escanea oportunidades de arbitraje MEP (TARGET=mock-http|sandbox, ARGS="--execute --once" para operar)
+	$(PY) -m mcpeers.arbitrage --target $(or $(TARGET),mock-http) $(ARGS)
+
+arbitraje-demo: ## Corre el PoC de arbitraje MEP contra un mock in-process con descalce ilustrativo
+	$(PY) -m mcpeers.arbitrage --demo

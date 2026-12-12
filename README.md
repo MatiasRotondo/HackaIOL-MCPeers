@@ -74,6 +74,37 @@ Cualquier cliente que soporte **servidores MCP remotos (Streamable HTTP) con OAu
 | *"Aceptá la declaración jurada"* | 🛑 Bloqueada siempre: `accept_ddjj` tiene efecto legal |
 | *"Verificá el audit log"* | Muestra que la cadena está íntegra y las últimas decisiones (`verificar_audit`) |
 
+## PoC de arbitraje de dólar implícito (MEP)
+
+Vive en [`mcpeers/arbitrage/`](mcpeers/arbitrage/) y opera sobre la API REST de IOL (`IOLApi`). Escanea de forma concurrente las puntas (`depth`, con fallback a `quote`) de pares ARS/USD (`AL30/AL30D`, `GD30/GD30D`, `SPY/SPYD`, `IBIT/IBITD`), valida costos exactos con `estimate_order` y arma dos modos de ejecución:
+
+- **`cycle_4leg` (4 patas, cash-neutral en ARS):** compra barato en ARS, vende la especie D en USD, compra la especie D del activo caro y cierra vendiendo en ARS. Requiere fungibilidad entre especies (`X` ↔ `XD`).
+- **`inventory_2leg` (2 patas, sin fungibilidad):** aprovecha tenencias existentes en ARS/USD para capturar el descalce con la mitad de comisiones.
+
+Por defecto corre en **dry-run** (solo simula y muestra las patas). Para ejecutar contra un target permitido (`mock`, `mock-http` o `sandbox`) se pasa `--execute`; contra la cuenta real el guard lo bloquea igual.
+
+**Verificar que anda (autocontenido contra mock in-process)**
+
+```bash
+make arbitraje-demo
+```
+
+Tiene que mostrar la tabla de dólar implícito por par, detectar el descalce `[ILUSTRATIVO]` entre `AL30/AL30D` e `IBIT/IBITD`, ejecutar las 4 patas limit y terminar con un aumento neto en la caja ARS y sin exposición residual.
+
+**Correr contra el simulador o `make mock`**
+
+```bash
+make arbitraje TARGET=mock-http ARGS="--once"
+make arbitraje TARGET=sandbox ARGS="--mode auto --min-spread-bps 20 --max-notional 250000"
+make arbitraje TARGET=sandbox ARGS="--execute --interval 1.0"
+```
+
+Tests unitarios y end-to-end:
+
+```bash
+uv run python -m unittest discover -s tests -v
+```
+
 ## Las reglas
 
 Viven en [`mcpeers/gateway/reglas.cedar`](mcpeers/gateway/reglas.cedar). Cada una tiene un `@id` y un `@reason`, que es lo que te explica el asistente. Si algo falla al evaluarlas, la respuesta es *deny*.

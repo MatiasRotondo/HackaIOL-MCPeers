@@ -93,24 +93,33 @@ class RestMock:
         if country.upper() == "AR":
             for symbol, h in self.account.holdings.items():
                 info = market.asset(symbol)
+                last = self.account.price_of(symbol)
                 items.append({"symbol": symbol, "description": info["nombre"], "market_id": "BCBA",
                               "quantity": h["cantidad"], "average_price": round(h["ppc"], 2),
-                              "last_price": info["precio"], "currency": info["moneda"],
-                              "market_value": round(h["cantidad"] * info["precio"], 2),
-                              "pnl_percent": round((info["precio"] / h["ppc"] - 1) * 100, 2) if h["ppc"] else 0.0})
+                              "last_price": last, "currency": info["moneda"],
+                              "market_value": round(h["cantidad"] * last, 2),
+                              "pnl_percent": round((last / h["ppc"] - 1) * 100, 2) if h["ppc"] else 0.0})
         return {"country": country.upper(), "positions": items}
 
     def quote(self, symbol: str, market_id: str) -> dict[str, Any]:
         info = market.asset(symbol)
         bars = market.history(symbol, market.today() - dt.timedelta(days=7), market.today())
         prev = bars[-2]["cierre"] if len(bars) > 1 else info["precio"]
-        price = info["precio"]
+        price = self.account.price_of(symbol)
         return {"symbol": symbol.upper(), "market_id": market_id, "description": info["nombre"],
                 "currency": info["moneda"],
-                "prices": {"current": price, "previous_close": prev, "bid": round(price * 0.9985, 2),
-                           "ask": round(price * 1.0015, 2)},
+                "prices": {"current": price, "previous_close": prev, "bid": round(price * 0.9985, 4),
+                           "ask": round(price * 1.0015, 4)},
                 "change": {"absolute": round(price - prev, 4), "percent": round((price / prev - 1) * 100, 2)},
                 "volume": {"shares": bars[-1]["volumen"] if bars else 0}, "market_status": "closed"}
+
+    def depth(self, symbol: str, market_id: str, term: str = "T1") -> dict[str, Any]:
+        info = market.asset(symbol)
+        price = self.account.price_of(symbol)
+        bids = [{"price": round(price * (0.9985 - 0.001 * i), 4), "quantity": 50 * (i + 1)} for i in range(5)]
+        asks = [{"price": round(price * (1.0015 + 0.001 * i), 4), "quantity": 50 * (i + 1)} for i in range(5)]
+        return {"symbol": symbol.upper(), "market_id": market_id, "term": term, "currency": info["moneda"],
+                "bids": bids, "asks": asks}
 
     def bars(self, symbol: str, start: str, end: str) -> list[dict[str, Any]]:
         try:
@@ -135,7 +144,7 @@ class RestMock:
         limit = body.get("limit_price")
         if order_type == "limit" and not limit:
             raise ApiError(400, "MISSING_LIMIT_PRICE", "Las órdenes limit necesitan limit_price")
-        price = float(limit) if order_type == "limit" else market.asset(symbol)["precio"]
+        price = float(limit) if order_type == "limit" else self.account.price_of(symbol)
         quantity = body.get("quantity")
         if quantity is None:
             quantity = int(float(body["notional"]) // price)
@@ -162,7 +171,7 @@ class RestMock:
         if key in self.idempotency:
             return self.idempotency[key]
         symbol, side, quantity, price, order_type = self._order_params(body)
-        last = market.asset(symbol)["precio"]
+        last = self.account.price_of(symbol)
         resting = order_type == "limit" and ((side == "buy" and price < last) or (side == "sell" and price > last))
         try:
             if resting:
@@ -267,6 +276,11 @@ def register(mcp: MCPServer, account: market.Account) -> RestMock:
     @route("/broker/market-data/{symbol}/quote", "GET")
     async def quote(r: Request):
         return 200, api.quote(r.path_params["symbol"], r.query_params.get("market", "BCBA"))
+
+    @route("/broker/market-data/{symbol}/depth", "GET")
+    async def depth(r: Request):
+        q = r.query_params
+        return 200, api.depth(r.path_params["symbol"], q.get("market", "BCBA"), q.get("term", "T1"))
 
     @route("/broker/market-data/{symbol}/bars", "GET")
     async def bars(r: Request):

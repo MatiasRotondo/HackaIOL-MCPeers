@@ -28,6 +28,17 @@ COMMISSION = 0.005
 MARKET_FEE = 0.0008
 VAT = 0.21
 
+FUNGIBLE_PEERS: dict[str, str] = {
+    "AL30": "AL30D",
+    "AL30D": "AL30",
+    "GD30": "GD30D",
+    "GD30D": "GD30",
+    "SPY": "SPYD",
+    "SPYD": "SPY",
+    "IBIT": "IBITD",
+    "IBITD": "IBIT",
+}
+
 
 def today() -> dt.date:
     return dt.date.fromisoformat(os.environ.get("MOCK_TODAY", "2026-12-11"))
@@ -69,9 +80,11 @@ def history(symbol: str, start: dt.date, end: dt.date) -> list[dict[str, Any]]:
     return bars
 
 
-def costs(amount: float) -> dict[str, float]:
-    commission = amount * COMMISSION
-    fee = amount * MARKET_FEE
+def costs(amount: float, commission_rate: float | None = None, market_fee_rate: float | None = None) -> dict[str, float]:
+    comm_rate = COMMISSION if commission_rate is None else commission_rate
+    fee_rate = MARKET_FEE if market_fee_rate is None else market_fee_rate
+    commission = amount * comm_rate
+    fee = amount * fee_rate
     vat = commission * VAT
     return {"comision": round(commission, 2), "derechos_de_mercado": round(fee, 2), "iva": round(vat, 2),
             "total_costos": round(commission + fee + vat, 2)}
@@ -87,6 +100,38 @@ class Account:
     })
     orders: dict[str, dict[str, Any]] = field(default_factory=dict)
     next_id: int = 900100
+    fungible: bool = True
+    price_overrides: dict[str, float] = field(default_factory=dict)
+    commission_rate: float | None = None
+    market_fee_rate: float | None = None
+
+    def price_of(self, symbol: str) -> float:
+        key = symbol.strip().upper()
+        if key in self.price_overrides:
+            return self.price_overrides[key]
+        return asset(key)["precio"]
+
+    def _sellable_quantity(self, symbol: str) -> float:
+        key = symbol.strip().upper()
+        held = self.holdings.get(key, {}).get("cantidad", 0.0)
+        if not self.fungible:
+            return held
+        peer = FUNGIBLE_PEERS.get(key)
+        peer_held = self.holdings.get(peer, {}).get("cantidad", 0.0) if peer else 0.0
+        return held + peer_held
+
+    def _consume_holding(self, symbol: str, quantity: float) -> None:
+        key = symbol.strip().upper()
+        remaining = quantity
+        for candidate in (key, FUNGIBLE_PEERS.get(key) if self.fungible else None):
+            if not candidate or remaining <= 0 or candidate not in self.holdings:
+                continue
+            available = self.holdings[candidate]["cantidad"]
+            take = min(available, remaining)
+            self.holdings[candidate]["cantidad"] -= take
+            remaining -= take
+            if self.holdings[candidate]["cantidad"] <= 1e-9:
+                del self.holdings[candidate]
 
     def check(self, symbol: str, side: str, quantity: float, price: float | None) -> dict[str, Any]:
         info = asset(symbol)
@@ -95,15 +140,15 @@ class Account:
             raise ToolError("side tiene que ser buy o sell")
         if quantity <= 0:
             raise ToolError("la cantidad tiene que ser mayor a 0")
-        unit = price if price else info["precio"]
+        unit = price if price else self.price_of(symbol)
         gross = round(unit * quantity, 2)
-        fees = costs(gross)
+        fees = costs(gross, self.commission_rate, self.market_fee_rate)
         total = gross + fees["total_costos"] if side == "buy" else gross - fees["total_costos"]
         currency = info["moneda"]
         problems = []
         if side == "buy" and total > self.cash[currency]:
             problems.append(f"saldo insuficiente en {currency}: hay {self.cash[currency]:.2f} y hacen falta {total:.2f}")
-        held = self.holdings.get(symbol.upper(), {}).get("cantidad", 0)
+        held = self._sellable_quantity(symbol)
         if side == "sell" and quantity > held:
             problems.append(f"no alcanza la tenencia: hay {held} y querés vender {quantity}")
         return {"simbolo": symbol.upper(), "operacion": side, "cantidad": quantity, "precio": unit, "moneda": currency,
@@ -122,9 +167,7 @@ class Account:
             h["cantidad"] += quantity
         else:
             self.cash[currency] += check["total"]
-            self.holdings[key]["cantidad"] -= quantity
-            if self.holdings[key]["cantidad"] == 0:
-                del self.holdings[key]
+            self._consume_holding(key, quantity)
         self.next_id += 1
         order = {"order_id": str(self.next_id), "estado": "ejecutada (SIMULADA)", "fecha": today().isoformat(), **check}
         self.orders[order["order_id"]] = order

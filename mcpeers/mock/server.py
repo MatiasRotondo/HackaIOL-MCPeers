@@ -12,8 +12,8 @@ from mcpeers.mock import market, rest
 DISCLAIMER = "Datos ILUSTRATIVOS del mock: no es la cuenta real ni el mercado real."
 
 
-def build() -> MCPServer:
-    account = market.Account()
+def build(account: market.Account | None = None) -> MCPServer:
+    account = account or market.Account()
     mcp = MCPServer("iol-mock", version="0.1.0",
                     instructions="Mock del MCP de IOL para desarrollar sin plata real. " + DISCLAIMER)
 
