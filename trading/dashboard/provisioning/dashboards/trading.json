@@ -1,0 +1,699 @@
+{
+  "uid": "iol-trading",
+  "title": "IOL Simulador · Bot de trading",
+  "tags": [
+    "hackaiol",
+    "trading"
+  ],
+  "timezone": "America/Argentina/Buenos_Aires",
+  "refresh": "5s",
+  "schemaVersion": 39,
+  "editable": true,
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Ganado en ventas (ARS)",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trading"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trading"
+          },
+          "queryText": "SELECT realized FROM pnl WHERE currency = 'ARS'",
+          "rawQueryText": "SELECT realized FROM pnl WHERE currency = 'ARS'",
+          "queryType": "table",
+          "timeColumns": [
+            "time",
+            "ts"
+          ]
+        }
+      ],
+      "description": "Ganancia o pérdida de lo que ya vendimos, neta de comisiones. Esta plata ya es nuestra.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Ganado en ventas (USD)",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trading"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trading"
+          },
+          "queryText": "SELECT realized FROM pnl WHERE currency = 'USD'",
+          "rawQueryText": "SELECT realized FROM pnl WHERE currency = 'USD'",
+          "queryType": "table",
+          "timeColumns": [
+            "time",
+            "ts"
+          ]
+        }
+      ],
+      "description": "Lo mismo, para las operaciones en dólares.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Ventas con ganancia",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trading"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trading"
+          },
+          "queryText": "SELECT SUM(net_bps > 0) || ' de ' || COUNT(*) AS v FROM trades WHERE net_bps IS NOT NULL AND symbol NOT IN ('GGAL', 'AL30D')",
+          "rawQueryText": "SELECT SUM(net_bps > 0) || ' de ' || COUNT(*) AS v FROM trades WHERE net_bps IS NOT NULL AND symbol NOT IN ('GGAL', 'AL30D')",
+          "queryType": "table",
+          "timeColumns": [
+            "time",
+            "ts"
+          ]
+        }
+      ],
+      "description": "Operaciones que el bot cerró (compró y vendió) y cuántas dejaron ganancia neta.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Posiciones abiertas",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trading"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trading"
+          },
+          "queryText": "SELECT COUNT(*) FROM positions",
+          "rawQueryText": "SELECT COUNT(*) FROM positions",
+          "queryType": "table",
+          "timeColumns": [
+            "time",
+            "ts"
+          ]
+        }
+      ],
+      "description": "Activos comprados que todavía esperan su precio de venta. Su resultado está en la tabla de abajo.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Qué está haciendo el bot",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trading"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trading"
+          },
+          "queryText": "SELECT ts * 1000 AS Hora, msg AS Evento FROM events ORDER BY ts DESC, rowid DESC LIMIT 60",
+          "rawQueryText": "SELECT ts * 1000 AS Hora, msg AS Evento FROM events ORDER BY ts DESC, rowid DESC LIMIT 60",
+          "queryType": "table",
+          "timeColumns": [
+            "time",
+            "ts"
+          ]
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "md"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Hora"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "time:HH:mm:ss"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Ganado en ventas a lo largo del día",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trading"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trading"
+          },
+          "queryText": "SELECT ts AS time, ars AS \"Pesos\", usd AS \"Dólares\" FROM realized_hist ORDER BY ts",
+          "rawQueryText": "SELECT ts AS time, ars AS \"Pesos\", usd AS \"Dólares\" FROM realized_hist ORDER BY ts",
+          "queryType": "table",
+          "timeColumns": [
+            "time",
+            "ts"
+          ]
+        }
+      ],
+      "description": "Suma acumulada de lo ganado en cada venta, neto de comisiones. Sube un escalón con cada venta. No incluye las posiciones abiertas.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "gradientMode": "opacity",
+            "showPoints": "always",
+            "pointSize": 6,
+            "lineInterpolation": "stepAfter",
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pesos"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Dólares"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Lo que tenemos ahora · resultado por realizar",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trading"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trading"
+          },
+          "queryText": "SELECT symbol AS Activo, CASE currency WHEN 'USD' THEN 'Dólares' ELSE 'Pesos' END AS Moneda, qty AS Cantidad, entry AS \"Compramos a\", bid AS \"Vale ahora\", ROUND(pnl, 2) AS \"Por realizar\", ROUND(pnl_bps / 100.0, 2) AS \"Resultado\", ROUND(target, 2) AS \"Vendemos en\", ROUND(to_target_bps / 100.0, 2) AS \"Le falta subir\" FROM positions ORDER BY pnl_bps DESC",
+          "rawQueryText": "SELECT symbol AS Activo, CASE currency WHEN 'USD' THEN 'Dólares' ELSE 'Pesos' END AS Moneda, qty AS Cantidad, entry AS \"Compramos a\", bid AS \"Vale ahora\", ROUND(pnl, 2) AS \"Por realizar\", ROUND(pnl_bps / 100.0, 2) AS \"Resultado\", ROUND(target, 2) AS \"Vendemos en\", ROUND(to_target_bps / 100.0, 2) AS \"Le falta subir\" FROM positions ORDER BY pnl_bps DESC",
+          "queryType": "table",
+          "timeColumns": [
+            "time",
+            "ts"
+          ]
+        }
+      ],
+      "description": "Cada activo comprado, cuánto ganaría o perdería si se vendiera al precio actual (todavía no es plata ganada) y a qué precio está puesta la venta.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Resultado"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "gradient"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "green",
+                      "value": 0
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Por realizar"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "green",
+                      "value": 0
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Le falta subir"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "type": "text",
+      "title": "Cómo leer el radar",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trading"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 8,
+        "h": 14
+      },
+      "targets": [],
+      "options": {
+        "mode": "markdown",
+        "content": "\n### ¿Cómo decide el bot cuándo comprar?\n\nCada activo tiene un **precio habitual**: el promedio de sus precios de los últimos minutos.\nLos precios suben y bajan alrededor de ese valor, como un resorte.\n\n- 🟢 **Oportunidad**: el precio cayó **0,6 % o más** por debajo de lo habitual. El bot compra, esperando que vuelva.\n- 🟡 **Se acerca**: está barato, pero todavía no lo suficiente.\n- ⚪ **Normal**: cerca de su precio habitual.\n- 🟠 **Caro**: por encima de lo habitual. El bot no compra.\n\nSi ya tenemos ese activo, no vuelve a comprarlo.\n\nDespués de comprar, deja una orden de venta un **1,15 % más arriba**, que cubre las comisiones (0,5 % por operación) y deja ganancia.\n"
+      }
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "Radar de oportunidades · ¿qué tan lejos está cada precio de lo habitual?",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "trading"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 23,
+        "w": 16,
+        "h": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "trading"
+          },
+          "queryText": "SELECT symbol AS Activo, ROUND(dev_bps / 100.0, 2) AS \"Diferencia\" FROM latest WHERE ts > strftime('%s','now') - 120 ORDER BY dev_bps",
+          "rawQueryText": "SELECT symbol AS Activo, ROUND(dev_bps / 100.0, 2) AS \"Diferencia\" FROM latest WHERE ts > strftime('%s','now') - 120 ORDER BY dev_bps",
+          "queryType": "table",
+          "timeColumns": [
+            "time",
+            "ts"
+          ]
+        }
+      ],
+      "description": "Barra hacia la izquierda: el precio está por debajo de lo habitual. Si llega a −0,6 % se pinta de verde y el bot compra.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "min": -1.5,
+          "max": 1.5,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": -0.6
+              },
+              {
+                "color": "#8e8e8e",
+                "value": -0.3
+              },
+              {
+                "color": "orange",
+                "value": 0.3
+              }
+            ]
+          },
+          "custom": {
+            "axisCenteredZero": true,
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "axisPlacement": "auto",
+            "axisGridShow": true,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "Activo",
+        "showValue": "always",
+        "barWidth": 0.75,
+        "groupWidth": 0.7,
+        "colorByField": "Diferencia",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        },
+        "xTickLabelSpacing": 0,
+        "stacking": "none",
+        "text": {
+          "valueSize": 12
+        }
+      }
+    }
+  ]
+}

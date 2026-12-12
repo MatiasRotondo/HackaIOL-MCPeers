@@ -9,6 +9,7 @@ El **IOL Gateway** es un servidor MCP que se pone **entre cualquier asistente de
 - **Reglas fuera de la IA.** Cada llamada pasa por tus reglas, escritas en [Cedar](https://www.cedarpolicy.com/): topes por orden y por día, activos permitidos, horario de mercado y freno a los loops. El modelo no las puede saltear.
 - **Vos aprobás, no la IA.** Cuando una regla lo pide, la orden espera tu aprobación en un formulario que te muestra el cliente y que el modelo no puede responder por vos.
 - **El token de IOL no sale del Gateway.** Te conectás con el login oficial de IOL. El Gateway guarda el token cifrado y le da al asistente un token propio, así que el asistente nunca ve tu acceso a IOL.
+- **Tarjetas en el chat (A2UI como MCP App).** Las estrategias para firmar, las órdenes para aprobar y las vistas que pedís ("mostrame…") aparecen como tarjetas dentro de Claude Desktop, con botones que solo puede usar la persona.
 - **Estrategias con mandato firmado.** Le pedís una estrategia al agente de inversiones, la firmás (o la rechazás) y él la vigila 24/7. Si la firmaste como **autónoma**, opera sola dentro de ese mandato; si es **manual**, cada orden te llega por **Telegram** para aprobarla.
 - **Todo queda registrado** en un audit log encadenado por hash, que se puede verificar.
 
@@ -79,8 +80,10 @@ Cualquier cliente que soporte **servidores MCP remotos (Streamable HTTP) con OAu
 | *"Comprá 1 GGAL"* | Te aparece un **formulario de aprobación**: con la cuenta de IOL, toda operación lo pide. Aprobás y se ejecuta |
 | *"Comprá 1.000 GGAL"* | 🛑 **Bloqueada** por el tope por orden, con el motivo |
 | *"Aceptá la declaración jurada"* | 🛑 Bloqueada siempre: `accept_ddjj` tiene efecto legal |
-| *"Creá una estrategia que compre 2 SPY los lunes si está sobre su media de 10 semanas, autónoma"* | El agente la interpreta (A2A) y te muestra lo que pediste vs. lo que entendió: la **firmás** o la rechazás |
-| *"Mostrame mis estrategias"* / *"Pausá todo"* | Los mandatos firmados y el botón de pánico (`estrategias`, `pausar_todo`) |
+| *"Creá una estrategia que compre 2 SPY los lunes si está sobre su media de 10 semanas, autónoma"* | El agente la interpreta (A2A) y aparece una **tarjeta** con lo que pediste vs. lo que entendió: la **firmás** o la rechazás con los botones |
+| *"Mostrame mis estrategias"* / *"Pausá todo"* | Tarjeta con los mandatos firmados (con botón para pausar) y el botón de pánico |
+| *"Mostrame cómo vienen GGAL y SPY"* | El agente arma una **vista A2UI** con precios, gráfico y tus estrategias; el Gateway la valida contra su catálogo antes de mostrarla |
+| *"¿Tengo algo pendiente?"* | Tarjeta con lo que espera tu firma o tu aprobación (`revisar_pendientes`) |
 | *"Evaluá mis estrategias ahora"* | El agente las evalúa ya: si es autónoma ejecuta, si es manual te llega por Telegram |
 | *"Mostrame la evolución de mi patrimonio"* | El gráfico de IOL (`show_aum_evolution`), que pasa por el Gateway |
 | *"Verificá el audit log"* | Muestra que la cadena está íntegra y las últimas decisiones (`verificar_audit`) |
@@ -124,6 +127,33 @@ Tests unitarios y end-to-end (12 tests):
 ```bash
 uv run python -m unittest discover -s tests -v
 ```
+
+## Bot de trading del simulador y dashboard
+
+Aparte del Gateway, [`trading/`](trading/) tiene el bot que operó en la competencia del simulador. Usa la API REST (`IOLApi`), y sus datos y logs quedan en `state/trading/`, fuera de git.
+
+- **Estrategia** ([`trading/aggressive.py`](trading/aggressive.py)): cada activo tiene un precio habitual, que es un promedio exponencial de los últimos minutos con vida media de 15 min. Cuando el precio de venta cae 0,6 % por debajo, el bot compra en lotes de 1 M ARS o 800 USD, con hasta 10 posiciones en pesos y 6 en dólares. Enseguida deja una venta pasiva 1,15 % arriba, que cubre el 1 % de comisiones de ida y vuelta. A las 16:56 vende las posiciones en dólares y a las 16:58 cancela las órdenes pendientes.
+- **Habilitación:** opera solo con `IOL_LIVE=1` y `TRADING_AUTONOMOUS=1` en `.env` (decisión 24). Sin esas dos variables, `Broker.order` falla.
+
+```bash
+.venv/bin/python -u -m trading.aggressive >> state/trading/aggressive.stdout 2>&1
+```
+
+**Dashboard (Grafana en Docker).** El exportador vuelca los ticks, las operaciones de la API y los eventos del bot a una SQLite. Cada 3 s publica una copia de esa base en `state/trading/dash/`, y Grafana la lee con el plugin `frser-sqlite-datasource`.
+
+```bash
+.venv/bin/python -u -m trading.dashboard.exporter &
+cd trading/dashboard && docker compose up -d
+```
+
+Se abre en <http://localhost:3000>, sin login. Muestra:
+
+- lo ganado en ventas (realizado);
+- qué está haciendo el bot;
+- las posiciones abiertas con su resultado por realizar;
+- un radar con la distancia de cada precio a su precio habitual.
+
+El JSON del dashboard se regenera con `.venv/bin/python -m trading.dashboard.build_dashboard`. Para comprobar que anda, `curl -s localhost:3000/api/datasources/uid/trading/health` tiene que responder `"status":"OK"`.
 
 ## El agente de inversiones
 
@@ -213,6 +243,8 @@ sequenceDiagram
 |---|---|
 | [`docs/arquitectura.md`](docs/arquitectura.md) | Las piezas y el flujo de una orden |
 | [`docs/contrato-agente.md`](docs/contrato-agente.md) | Qué se dicen el Gateway, el agente y el MCP de inversiones |
+| [`docs/probar.md`](docs/probar.md) | Cómo probarlo paso a paso con la cuenta de prueba |
+| [`docs/demo.md`](docs/demo.md) | El guion del demo de 3 minutos |
 | [`docs/decisiones.md`](docs/decisiones.md) | Las decisiones de diseño y por qué |
 | [`docs/deploy.md`](docs/deploy.md) | El deploy en AWS (EC2, Caddy, Terraform) |
 | [`docs/desarrollo.md`](docs/desarrollo.md) | Cómo correrlo en local, con el mock o la cuenta de prueba |

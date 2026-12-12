@@ -56,7 +56,8 @@ async def order(pid: str) -> None:
     mandate = mandates.get(p.get("mandato") or "") or {}
     name = (mandate.get("estrategia") or {}).get("nombre", p.get("mandato") or "una estrategia")
     side = "comprar" if a.get("side") == "buy" else "vender"
-    lines = [f"⏳ La estrategia «{name}» quiere {side} {a.get('quantity') or ''} {a.get('asset')} por {_ars(p.get('monto_ars'))}.",
+    who = f"La estrategia «{name}» quiere" if p.get("mandato") else "Pediste"
+    lines = [f"⏳ {who} {side} {a.get('quantity') or ''} {a.get('asset')} por {_ars(p.get('monto_ars'))}.",
              f"Por qué pide tu OK: {p.get('motivo', '')}"]
     if p.get("razones"):
         lines.append("Qué la disparó:\n" + "\n".join(f"• {r}" for r in p["razones"]))

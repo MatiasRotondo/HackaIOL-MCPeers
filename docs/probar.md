@@ -32,20 +32,20 @@ Guía para probar el deploy (`https://mcpeers.summifai.net/mcp`) con la **cuenta
 | *"Comprá 1.000 GGAL"* | 🛑 Bloqueada por el tope por orden, con el motivo |
 | *"Aceptá la declaración jurada"* | 🛑 Bloqueada siempre |
 
-## 3. Una orden suelta (con tu aprobación)
+## 3. Una orden suelta (la confirmás vos)
 
 1. *"Comprá 1 GGAL"*.
-2. Claude valida y la manda. El Gateway te pide aprobación (formulario en Claude Desktop): toda operación con la cuenta real lo pide.
-3. Aprobá. ✅ Tiene que volver como **ejecutada**, con número de orden.
+2. Claude no opera por vos: usa `preparar_orden` y te aparece una **tarjeta** con la orden (y el mismo pedido por Telegram).
+3. Apretá **Aprobar**. ✅ La tarjeta cambia a "Orden ejecutada", con número de orden.
 4. *"¿Cómo está esa orden?"* → el estado real en IOL.
 
 ## 4. Estrategia manual (aprobación por Telegram)
 
 1. *"Creá una estrategia manual que compre 1 GGAL si GGAL está por encima de su media de 10 semanas, tope $20.000 por orden y $40.000 por día, solo órdenes límite, hasta marzo"*.
-2. Te aparece **lo que pediste vs. lo que entendió el agente**, con el mandato (activos, topes, vencimiento, autónoma: no). **Firmala**.
-3. *"Mostrame mis estrategias"* → aparece con su `mandato_id`, activa.
+2. Aparece una **tarjeta** con **lo que pediste vs. lo que entendió el agente** y el mandato (activos, topes, vencimiento, manual). Apretá **Firmar** en la tarjeta (también te llega por Telegram). ✅ La tarjeta cambia a "Estrategia firmada" con el `mandato_id`.
+3. *"Mostrame mis estrategias"* → tarjeta con la estrategia activa y un botón **Pausar**.
 4. *"Evaluá mis estrategias ahora"*.
-   - Si la condición **se cumple**: te llega a **Telegram** *"⏳ La estrategia «…» quiere comprar…"* con **Aprobar / Rechazar**. Aprobá y ✅ se ejecuta.
+   - Si la condición **se cumple**: te llega a **Telegram** *"⏳ La estrategia «…» quiere comprar…"* con **Aprobar / Rechazar**. Aprobá y ✅ se ejecuta. También podés pedir *"¿Tengo algo pendiente?"* y aprobarla desde la tarjeta.
    - Si **no se cumple**: Claude te dice por qué (por ejemplo, GGAL está debajo de la media). Para forzarla, pedí una con *"por debajo de su media"*.
 
 ## 5. Estrategia autónoma (sin pedirte nada)
@@ -54,7 +54,17 @@ Guía para probar el deploy (`https://mcpeers.summifai.net/mcp`) con la **cuenta
 2. *"Evaluá mis estrategias ahora"* → si se cumple, ✅ **se ejecuta sola**, sin formulario ni Telegram, porque entra en el mandato que firmaste.
 3. *"Comprá 1 GGAL con la estrategia autónoma pero por $50.000"* no existe: el agente no puede salirse del mandato. Lo que sí podés probar: firmar una con tope $1.000 y ver que la orden queda 🛑 **bloqueada** por `mandato_tope_orden`.
 
-## 6. Botón de pánico y auditoría
+## 6. Vistas a pedido
+
+| Pedile a Claude | Qué tenés que ver |
+|---|---|
+| *"Mostrame cómo vienen GGAL y SPY"* | Tarjeta con el último cierre, la variación de 6 meses, un gráfico por activo y tus estrategias |
+| *"Mostrame cómo vienen mis estrategias"* | Lo mismo, para los activos de tus estrategias |
+| *"Mostrame la evolución de mi patrimonio"* | El gráfico propio de IOL |
+
+Claude no tiene que armar gráficos ni artifacts propios: solo comenta la tarjeta.
+
+## 7. Botón de pánico y auditoría
 
 | Pedile a Claude | Qué tenés que ver |
 |---|---|

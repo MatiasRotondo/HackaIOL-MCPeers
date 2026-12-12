@@ -10,7 +10,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from mcpeers.agent import clients, interpreter, loop, store
+from mcpeers.agent import clients, interpreter, loop, store, views
 
 COMPLETED = "TASK_STATE_COMPLETED"
 FAILED = "TASK_STATE_FAILED"
@@ -95,7 +95,8 @@ class Skills:
         return [artifact("evaluacion", {"lineas": lines})]
 
     async def generar_vista(self, data: dict[str, Any]) -> list[dict[str, Any]]:
-        raise NotImplementedError("todavía no")
+        view = await views.build(str(data.get("pedido") or ""), data.get("hoy") or store.today(), self.gateway)
+        return [artifact("vista", view)]
 
 
 class Agent:
