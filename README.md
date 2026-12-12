@@ -243,6 +243,14 @@ El mismo aviso se ve en **Claude Desktop** al pedir `revisar_pendientes`: una ta
 
 Para verlo sin esperar al mercado: `uv run python -m pytest tests/test_graficos.py` verifica el dibujo, el envío (con Telegram simulado) y la tarjeta. Con `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en el `.env` (`make telegram` los vincula), una estrategia que se cumple manda la imagen al chat. Sin datos suficientes, o si falla el dibujo, el aviso llega igual, como texto.
 
+**Simular un aviso para la demo:**
+
+```bash
+make demo-aviso USUARIO=ana   # un aviso de ejemplo con gráfico, para esa persona
+```
+
+Con Telegram configurado llega al chat como imagen. En Claude Desktop, pedile al asistente *"¿tengo algo pendiente?"* (`revisar_pendientes`) y aparece la tarjeta con el gráfico; se muestra una sola vez, así que hay que volver a correr el comando para repetirla. Los datos son **ILUSTRATIVOS** (una serie de SPY inventada) y el aviso lo ve solo el usuario indicado.
+
 ## Las reglas
 
 Viven en [`mcpeers/gateway/reglas.cedar`](mcpeers/gateway/reglas.cedar). Cada una tiene un `@id` y un `@reason`, que es lo que te explica el asistente. Si algo falla al evaluarlas, la respuesta es *deny*.

@@ -112,10 +112,11 @@ def context(mandate: dict[str, Any] | None, args: dict[str, Any], today: dt.date
             "mandato_solo_limite": bool(m["solo_limite"]), "es_limite": args.get("type") == "limit"}
 
 
-def add_notice(mid: str, razones: list[str], grafico: dict[str, Any] | None = None) -> None:
+def add_notice(mid: str, razones: list[str], grafico: dict[str, Any] | None = None, owner: str | None = None,
+               nombre: str | None = None) -> None:
     key = secrets.token_hex(3)
-    owner = (get(mid) or {}).get("usuario")
-    record = {"mandato_id": mid, "razones": razones, "usuario": owner, "grafico": grafico,
+    owner = owner or (get(mid) or {}).get("usuario")
+    record = {"mandato_id": mid, "razones": razones, "usuario": owner, "grafico": grafico, "nombre": nombre,
               "creado": state.now().isoformat(timespec="seconds")}
     _update(NOTICES, lambda d: d.__setitem__(key, record))
     audit.record("aviso", mandato=mid, razones=razones, usuario=owner)

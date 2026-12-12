@@ -529,7 +529,8 @@ class Gateway:
             d = self.guard("place_order", policy.evaluate(who, "place_order", ctx), ctx)
             return as_json({"decision": d.action, "motivo": d.reason, "monto_ars": ctx.get("monto_ars")})
         if name == "revisar_pendientes":
-            notices = [{**n, "nombre": ((mandates.get(n["mandato_id"]) or {}).get("estrategia") or {}).get("nombre")}
+            notices = [{**n, "nombre": n.get("nombre")
+                        or ((mandates.get(n["mandato_id"]) or {}).get("estrategia") or {}).get("nombre")}
                        for n in mandates.take_notices()]
             return cards.pending(mandates.pending_signatures(), requests.pending(), notices)
         if name == "crear_estrategia":

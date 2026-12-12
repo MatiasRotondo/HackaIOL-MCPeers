@@ -282,3 +282,35 @@ class TestAgentSendsTheChart(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDemoNotice(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["GATEWAY_STATE"] = self.tmp.name
+        os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    async def test_demo_notice_reaches_only_its_user_with_a_chart(self) -> None:
+        from mcpeers.gateway import demo
+
+        with mock.patch.object(notify, "_send_photo", mock.AsyncMock()):
+            await demo.notice("ana")
+        with state.as_user("beto"):
+            self.assertEqual(mandates.take_notices(), [])
+        with state.as_user("ana"):
+            [notice] = mandates.take_notices()
+        self.assertEqual(notice["nombre"], demo.NAME)
+        self.assertIn("Chart", kinds(cards.pending({}, {}, [notice])))
+        self.assertIn("ILUSTRATIVOS", " ".join(notice["razones"]))
+
+    async def test_demo_notice_is_sent_to_telegram_as_a_photo(self) -> None:
+        from mcpeers.gateway import demo
+
+        os.environ.update({"TELEGRAM_BOT_TOKEN": "tok", "TELEGRAM_CHAT_ID": "1"})
+        with mock.patch.object(notify, "_send_photo", mock.AsyncMock()) as photo:
+            await demo.notice(None)
+        self.assertEqual(photo.await_args.args[0][:4], b"\x89PNG")
+        self.assertIn(demo.NAME, photo.await_args.args[1])

@@ -113,9 +113,9 @@ async def signature(fid: str) -> None:
                                    ("❌ Rechazar", f"f:{fid}:r:{f.get('codigo', '')[:20]}")])
 
 
-async def notice(mid: str, reasons: list[str], chart: Any = None) -> None:
+async def notice(mid: str, reasons: list[str], chart: Any = None, name: str | None = None) -> None:
     mandate = mandates.get(mid) or {}
-    name = (mandate.get("estrategia") or {}).get("nombre", mid)
+    name = name or (mandate.get("estrategia") or {}).get("nombre", mid)
     await _send(f"🔔 Aviso de la estrategia «{name}»:\n" + "\n".join(f"• {r}" for r in reasons), None, chart)
 
 
