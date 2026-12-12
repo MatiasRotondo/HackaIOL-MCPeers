@@ -9,3 +9,7 @@ state/
 *.log
 .DS_Store
 .claude/settings.local.json
+infra/.terraform/
+infra/*.tfstate*
+infra/.terraform.lock.hcl.bak
+infra/reportes/
