@@ -3,14 +3,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import sys
 from contextlib import asynccontextmanager
 from typing import Any, AsyncGenerator
 
+import anyio
 from mcp import types
 from mcp.server.lowlevel import Server
 
-from mcpeers.gateway import audit, context, iol_link, policy, requests, state
+from mcpeers.gateway import audit, context, iol_link, mandates, notify, policy, requests, state
 from mcpeers.gateway.approval import Asker, Unavailable
 from mcpeers.gateway.upstream import Upstream
 
@@ -51,6 +53,27 @@ OWN_TOOLS = [
 ]
 OWN = {t.name for t in OWN_TOOLS}
 
+AGENT = "agente-inversiones"
+_OBJ = {"type": "object"}
+AGENT_TOOLS = [
+    types.Tool(name="pedir_firma", description="Solo para el agente: le pide a la persona que firme una estrategia.",
+               input_schema={**_OBJ, "properties": {"pedido": {"type": "string"}, "estrategia": {"type": "object"}},
+                             "required": ["pedido", "estrategia"]}),
+    types.Tool(name="mandatos_vigentes", description="Solo para el agente: los mandatos firmados y vigentes.",
+               input_schema={**_OBJ, "properties": {}}),
+    types.Tool(name="orden_de_estrategia",
+               description="Solo para el agente: pide una orden en nombre de un mandato firmado. Si la estrategia es "
+                           "autónoma y la orden entra en el mandato, se ejecuta; si no, queda pendiente o se bloquea.",
+               input_schema={**_OBJ, "properties": {"mandato_id": {"type": "string"}, "orden": {"type": "object"},
+                                                     "razones": {"type": "array", "items": {"type": "string"}}},
+                             "required": ["mandato_id", "orden"]}),
+    types.Tool(name="avisar", description="Solo para el agente: le deja un aviso a la persona sobre un mandato.",
+               input_schema={**_OBJ, "properties": {"mandato_id": {"type": "string"},
+                                                     "razones": {"type": "array", "items": {"type": "string"}}},
+                             "required": ["mandato_id", "razones"]}),
+]
+AGENT_NAMES = {t.name for t in AGENT_TOOLS}
+
 
 def text(message: str, data: dict[str, Any] | None = None, error: bool = False) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=message)], structured_content=data,
@@ -68,8 +91,25 @@ def token_of(ctx: Any) -> Any:
     return getattr(scope.get("user"), "access_token", None) or get_access_token()
 
 
+def agent_token() -> str | None:
+    return os.environ.get("GATEWAY_AGENT_TOKEN") or None
+
+
+def is_agent(ctx: Any) -> bool:
+    expected = agent_token()
+    headers = getattr(getattr(ctx, "request", None), "headers", None)
+    if not expected or headers is None or headers.get("x-forwarded-for"):
+        return False
+    auth = headers.get("authorization", "")
+    return auth.startswith("Bearer ") and secrets.compare_digest(auth[7:], expected)
+
+
 def principal(ctx: Any, params: Any, secured: bool = False) -> str:
+    if is_agent(ctx):
+        return AGENT
     token = token_of(ctx)
+    if token is not None and token.client_id == AGENT:
+        return "sin-token"
     if token is not None:
         client = state.read("oauth_clients.json", {}).get(token.client_id) or {}
         return f"{(client.get('client_name') or 'cliente').lower()}·{token.client_id[:6]}"
@@ -119,9 +159,11 @@ class Gateway:
     def __init__(self, upstream: Upstream | None = None) -> None:
         self.upstream = upstream or Upstream()
 
-    async def decide(self, tool: str, args: dict[str, Any], who: str) -> tuple[policy.Decision, dict[str, Any]]:
+    async def decide(self, tool: str, args: dict[str, Any], who: str, mandate: dict[str, Any] | None = None
+                     ) -> tuple[policy.Decision, dict[str, Any]]:
         try:
-            ctx = await context.build(self.upstream, tool, args, who)
+            extra = mandates.context(mandate, args, state.now().date()) if mandate is not None or who == AGENT else None
+            ctx = await context.build(self.upstream, tool, args, who, extra)
         except Exception as exc:
             return policy.Decision("deny", detail=f"No pude calcular el contexto de la regla: {exc}"), {}
         decision = policy.evaluate(who, tool, ctx)
@@ -129,17 +171,27 @@ class Gateway:
             if os.environ.get("IOL_LIVE") != "1":
                 decision = policy.Decision("deny", detail="[cuenta_real] Operar contra IOL está desactivado en este "
                                                           "Gateway: hace falta IOL_LIVE=1.")
-            elif decision.action == "allow" and not ctx.get("aprobada"):
+            elif decision.action == "allow" and not ctx.get("aprobada") and not ctx.get("mandato_autonomo"):
                 decision = policy.Decision("ask", detail="[cuenta_real] Con una cuenta de IOL, toda operación "
                                                          "necesita tu aprobación.")
         audit.record("decision", principal=who, tool=tool, args=args, decision=decision.action,
-                     reglas=[r.id for r in decision.rules], motivo=decision.reason, monto_ars=ctx.get("monto_ars"))
+                     reglas=[r.id for r in decision.rules], motivo=decision.reason, monto_ars=ctx.get("monto_ars"),
+                     mandato=(mandate or {}).get("mandato_id"))
         return decision, ctx
 
-    async def execute(self, tool: str, args: dict[str, Any], who: str, ctx: dict[str, Any]) -> types.CallToolResult:
+    async def execute(self, tool: str, args: dict[str, Any], who: str, ctx: dict[str, Any],
+                      mandate_id: str | None = None) -> types.CallToolResult:
         approval = requests.approved_for(tool, args, who)
         if approval:
             requests.consume(approval)
+        if tool == "place_order" and not args.get("validation_id"):
+            body = {k: v for k, v in args.items() if v is not None}
+            check = await self.upstream.call("validate_order", body)
+            blocked = check if check.is_error else screen_validation(check)
+            if blocked:
+                return blocked
+            raw = check.structured_content or json.loads(" ".join(c.text for c in check.content if c.type == "text"))
+            args = {**body, "validation_id": (raw.get("result") or raw).get("validation_id")}
         result = await self.upstream.call(tool, args)
         if tool.startswith("validate_") and not result.is_error:
             blocked = screen_validation(result)
@@ -147,7 +199,7 @@ class Gateway:
                 return blocked
         if policy.action_of(tool) in ("order", "operate"):
             audit.record("ejecutada" if not result.is_error else "fallida", principal=who, tool=tool, args=args,
-                         monto_ars=ctx.get("monto_ars"), aprobacion=approval)
+                         monto_ars=ctx.get("monto_ars"), aprobacion=approval, mandato=mandate_id)
         return result
 
     async def call(self, tool: str, args: dict[str, Any], who: str, asker: Asker) -> Any:
@@ -166,16 +218,18 @@ class Gateway:
             return asker.need(pid)
         return await self.settle(pid, answer, tool, args, who)
 
-    async def settle(self, pid: str, answer: str, tool: str, args: dict[str, Any], who: str) -> types.CallToolResult:
+    async def settle(self, pid: str, answer: str, tool: str, args: dict[str, Any], who: str,
+                     channel: str = "elicitation") -> types.CallToolResult:
         if answer == "pendiente":
             return text(f"⏳ Pedido {pid}: la persona no respondió; sigue pendiente.", {"pedido": pid}, True)
-        requests.resolve(pid, answer, None, "elicitation")
+        record = requests.resolve(pid, answer, None, channel)
         if answer != "aprobar":
             return text(f"🛑 Pedido {pid}: la persona lo rechazó. No se ejecutó nada.", {"pedido": pid}, True)
-        decision, ctx = await self.decide(tool, args, who)
+        mandate = mandates.get(record["mandato"]) if record.get("mandato") else None
+        decision, ctx = await self.decide(tool, args, who, mandate)
         if decision.action != "allow":
             return text(f"🛑 Aprobado, pero las reglas lo bloquean igual: {decision.reason}", {"pedido": pid}, True)
-        result = await self.execute(tool, args, who, ctx)
+        result = await self.execute(tool, args, who, ctx, record.get("mandato"))
         result.content.insert(0, types.TextContent(type="text", text=f"✅ Pedido {pid} aprobado por la persona. "))
         return result
 
@@ -195,6 +249,42 @@ class Gateway:
             lines.append(" ".join(c.text for c in res.content if c.type == "text")[:400])
         return text("\n\n".join(lines) or "No hay nada pendiente.")
 
+    async def agent(self, name: str, args: dict[str, Any]) -> types.CallToolResult:
+        if name == "pedir_firma":
+            try:
+                fid = mandates.request_signature(str(args.get("pedido", "")), args.get("estrategia"), AGENT)
+            except ValueError as exc:
+                return text(str(exc), error=True)
+            await notify.signature(fid)
+            return as_json({"firma_id": fid})
+        if name == "mandatos_vigentes":
+            items = mandates.active(state.now().date())
+            return as_json({"mandatos": [{k: m[k] for k in ("mandato_id", "estrategia", "huella", "autonoma", "vence",
+                                                            "firmado")} for m in items]})
+        if name == "avisar":
+            mandates.add_notice(str(args.get("mandato_id", "")), [str(r) for r in args.get("razones", [])])
+            await notify.notice(str(args.get("mandato_id", "")), [str(r) for r in args.get("razones", [])])
+            return as_json({"ok": True})
+        return await self.strategy_order(str(args.get("mandato_id", "")), dict(args.get("orden") or {}),
+                                         [str(r) for r in args.get("razones", [])])
+
+    async def strategy_order(self, mid: str, order: dict[str, Any], reasons: list[str]) -> types.CallToolResult:
+        mandate = mandates.get(mid)
+        if not mandate or mandate["estado"] != "activo":
+            return as_json({"resultado": "bloqueada", "detalle": f"No hay un mandato activo {mid}.", "pedido": None})
+        order = {k: v for k, v in order.items() if v is not None}
+        decision, ctx = await self.decide("place_order", order, AGENT, mandate)
+        if decision.action == "deny":
+            return as_json({"resultado": "bloqueada", "detalle": decision.reason, "pedido": None})
+        if decision.action == "allow":
+            result = await self.execute("place_order", order, AGENT, ctx, mid)
+            body = " ".join(c.text for c in result.content if c.type == "text")[:500]
+            return as_json({"resultado": "fallida" if result.is_error else "ejecutada", "detalle": body, "pedido": None})
+        pid = requests.create("place_order", order, AGENT, decision.reason, monto_ars=ctx.get("monto_ars"),
+                              mandato=mid, razones=reasons)
+        await notify.order(pid)
+        return as_json({"resultado": "pendiente", "detalle": decision.reason, "pedido": pid})
+
     async def own(self, name: str, args: dict[str, Any], who: str, asker: Asker) -> Any:
         if name == "consultar_reglas":
             today = audit.orders_today(state.now().date())
@@ -212,24 +302,37 @@ class Gateway:
 def build(upstream: Upstream | None = None) -> Server[Any]:
     gw = Gateway(upstream)
 
+    async def settle_from_channel(pid: str, answer: str, channel: str) -> str:
+        p = requests.get(pid) or {}
+        result = await gw.settle(pid, answer, p["tool"], p["args"], p["principal"], channel)
+        return " ".join(c.text for c in result.content if c.type == "text")
+
     @asynccontextmanager
     async def lifespan(_server: Any) -> AsyncGenerator[dict[str, Any]]:
         await gw.upstream.start()
-        try:
-            yield {"gateway": gw}
-        finally:
-            await gw.upstream.stop()
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(notify.poll, settle_from_channel)
+            try:
+                yield {"gateway": gw}
+            finally:
+                tg.cancel_scope.cancel()
+                await gw.upstream.stop()
 
     async def on_list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
         try:
             tools = [t for t in await gw.upstream.tools() if t.name not in HIDDEN]
         except iol_link.NotLinked:
             tools = []
-        return types.ListToolsResult(tools=tools + OWN_TOOLS)
+        extra = AGENT_TOOLS if principal(ctx, params, gw.upstream.is_live) == AGENT else []
+        return types.ListToolsResult(tools=tools + OWN_TOOLS + extra)
 
     async def on_call_tool(ctx: Any, params: types.CallToolRequestParams) -> Any:
         name, args = params.name, dict(params.arguments or {})
         who, asker = principal(ctx, params, gw.upstream.is_live), Asker(ctx, params)
+        if name in AGENT_NAMES:
+            if who != AGENT:
+                return text(f"🛑 {name} es solo para el agente de inversiones.", error=True)
+            return await gw.agent(name, args)
         if name in OWN:
             return await gw.own(name, args, who, asker)
         if name in HIDDEN:
@@ -266,10 +369,22 @@ def security(public_host: str | None) -> Any:
     return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins)
 
 
+class AgentAwareVerifier:
+    def __init__(self, provider: Any) -> None:
+        self.provider = provider
+
+    async def verify_token(self, token: str) -> Any:
+        from mcp.server.auth.provider import AccessToken
+
+        expected = agent_token()
+        if expected and secrets.compare_digest(token, expected):
+            return AccessToken(token=token, client_id=AGENT, scopes=[], subject="agente")
+        return await self.provider.load_access_token(token)
+
+
 def oauth_settings(upstream: Upstream) -> dict[str, Any]:
     if not upstream.is_live:
         return {}
-    from mcp.server.auth.provider import ProviderTokenVerifier
     from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
     from starlette.routing import Route
 
@@ -282,7 +397,7 @@ def oauth_settings(upstream: Upstream) -> dict[str, Any]:
     return {"auth": AuthSettings(issuer_url=base, resource_server_url=base + "/mcp", validate_token_resource=False,
                                  client_registration_options=ClientRegistrationOptions(enabled=True),
                                  revocation_options=RevocationOptions(enabled=True)),
-            "auth_server_provider": provider, "token_verifier": ProviderTokenVerifier(provider),
+            "auth_server_provider": provider, "token_verifier": AgentAwareVerifier(provider),
             "custom_starlette_routes": [Route("/oauth/callback", provider.callback)]}
 
 

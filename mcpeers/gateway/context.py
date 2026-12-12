@@ -58,7 +58,8 @@ async def build(upstream: Upstream, tool: str, args: dict[str, Any], principal: 
     amount = total * (usd_rate() if currency == "USD" else 1)
     now = state.now()
     today = [e for e in audit.orders_today(now.date()) if dt.datetime.fromisoformat(e["ts"]) <= now]
-    last = max((dt.datetime.fromisoformat(e["ts"]) for e in today), default=None)
+    scope = (extra or {}).get("mandato_id") or None
+    last = max((dt.datetime.fromisoformat(e["ts"]) for e in today if (e.get("mandato") or None) == scope), default=None)
     return {
         **mandates.PERSON, **(extra or {}),
         **{k: params[k] for k in ("activos_permitidos", "tope_orden", "tope_diario", "umbral_aprobacion", "cooldown",
