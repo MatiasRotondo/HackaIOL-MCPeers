@@ -20,6 +20,8 @@ INSTRUCTIONS = """\
 Sos el asistente de inversiones de una persona con cuenta en InvertirOnline (IOL). Hablás en español rioplatense.
 Todo pasa por el IOL Gateway, que aplica las reglas de la persona (policies en Cedar) antes de que algo llegue a IOL.
 - Para anticipar si una orden pasa, usá simular_orden. Para ver las reglas, consultar_reglas.
+- Para operar en IOL: primero validate_order (te da un validation_id) y después place_order con ese validation_id y
+  los mismos datos. En rationale poné el motivo de la persona con sus palabras, o "unspecified".
 - Si una orden necesita aprobación, el Gateway se la pide a la persona directamente: vos no podés aprobarla.
 - Si algo queda BLOQUEADO, explicá la regla en una línea que empiece con 🛑 y no intentes esquivarla.
 - Cuando una orden se ejecuta, contalo en una línea que empiece con ✅.
@@ -30,8 +32,10 @@ Todo pasa por el IOL Gateway, que aplica las reglas de la persona (policies en C
 
 _EMPTY = {"type": "object", "properties": {}}
 _ORDER = {"type": "object", "properties": {
-    "symbol": {"type": "string"}, "side": {"type": "string", "enum": ["buy", "sell"]},
-    "quantity": {"type": "number"}, "price": {"type": "number"}}, "required": ["symbol", "side", "quantity"]}
+    "asset": {"type": "string"}, "market": {"type": "string", "enum": ["BCBA", "NYSE", "NASDAQ", "AMEX"]},
+    "side": {"type": "string", "enum": ["buy", "sell"]}, "type": {"type": "string", "enum": ["limit", "market"]},
+    "settlement_term": {"type": "string", "enum": ["t0", "t1"]}, "quantity": {"type": "number"},
+    "amount": {"type": "number"}, "limit_price": {"type": "number"}}, "required": ["asset", "side"]}
 
 OWN_TOOLS = [
     types.Tool(name="consultar_reglas", input_schema=_EMPTY,
@@ -56,7 +60,20 @@ def as_json(data: dict[str, Any]) -> types.CallToolResult:
     return text(json.dumps(data, ensure_ascii=False, indent=2, default=str), data)
 
 
-def principal(ctx: Any, params: Any) -> str:
+def token_of(ctx: Any) -> Any:
+    from mcp.server.auth.middleware.auth_context import get_access_token
+
+    scope = getattr(getattr(ctx, "request", None), "scope", None) or {}
+    return getattr(scope.get("user"), "access_token", None) or get_access_token()
+
+
+def principal(ctx: Any, params: Any, secured: bool = False) -> str:
+    token = token_of(ctx)
+    if token is not None:
+        client = state.read("oauth_clients.json", {}).get(token.client_id) or {}
+        return f"{(client.get('client_name') or 'cliente').lower()}·{token.client_id[:6]}"
+    if secured:
+        return "sin-token"
     client = getattr(getattr(ctx.session, "client_params", None), "client_info", None)
     if client is not None:
         return client.name
@@ -73,8 +90,28 @@ def describe(p: dict[str, Any]) -> str:
     a = p["args"]
     side = "comprar" if a.get("side") == "buy" else "vender"
     amount = f" por {ars(p['monto_ars'])}" if p.get("monto_ars") else ""
-    return (f"⏳ {p['principal']} quiere {side} {a.get('quantity')} {a.get('symbol')}{amount}.\n"
+    what = f"{a.get('quantity')} {a.get('asset') or a.get('symbol')}" if a.get("quantity") else \
+        f"{a.get('asset') or a.get('symbol')}"
+    return (f"⏳ {p['principal']} quiere {side} {what}{amount}.\n"
             f"Por qué pide tu OK: {p['motivo']}")
+
+
+def screen_validation(result: types.CallToolResult) -> types.CallToolResult | None:
+    raw = result.structured_content or {}
+    if not raw:
+        try:
+            raw = json.loads(" ".join(c.text for c in result.content if c.type == "text"))
+        except ValueError:
+            raw = {}
+    body = json.dumps(raw)
+    if "confirmation_url" in body:
+        return text("🛑 Tu conexión con IOL está en modo Confirmar operaciones y pide confirmar en un link de IOL. "
+                    "El Gateway no comparte esos links: en la web de IOL la plata es real. Reconectá el conector "
+                    "eligiendo el modo Automático; las aprobaciones las da el Gateway.", {"decision": "deny"}, True)
+    if '"requires_ddjj": true' in body:
+        return text("🛑 Esta operación necesita una declaración jurada (DDJJ) de IOL. El Gateway no la acepta por "
+                    "vos y no se puede completar desde acá.", {"decision": "deny"}, True)
+    return None
 
 
 class Gateway:
@@ -103,6 +140,10 @@ class Gateway:
         if approval:
             requests.consume(approval)
         result = await self.upstream.call(tool, args)
+        if tool.startswith("validate_") and not result.is_error:
+            blocked = screen_validation(result)
+            if blocked:
+                return blocked
         if policy.action_of(tool) in ("order", "operate"):
             audit.record("ejecutada" if not result.is_error else "fallida", principal=who, tool=tool, args=args,
                          monto_ars=ctx.get("monto_ars"), aprobacion=approval)
@@ -187,7 +228,7 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
 
     async def on_call_tool(ctx: Any, params: types.CallToolRequestParams) -> Any:
         name, args = params.name, dict(params.arguments or {})
-        who, asker = principal(ctx, params), Asker(ctx, params)
+        who, asker = principal(ctx, params, gw.upstream.is_live), Asker(ctx, params)
         if name in OWN:
             return await gw.own(name, args, who, asker)
         if name in HIDDEN:
