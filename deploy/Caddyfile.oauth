@@ -51,7 +51,18 @@
 	}
 }
 
+(docs) {
+	handle_path /docs* {
+		root * /srv/docs
+		header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		file_server
+	}
+}
+
 https://{$DOMAIN} {
 	import hardening
-	import gateway
+	import docs
+	handle {
+		import gateway
+	}
 }
