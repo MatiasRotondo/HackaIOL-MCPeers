@@ -18,3 +18,5 @@ class WorkerSettings(BaseSettings):
     @classmethod
     def absolute_db(cls, value: str) -> str:
         return str(Path(value).expanduser().resolve())
+
+settings = WorkerSettings.settings_cached()

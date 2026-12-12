@@ -67,9 +67,8 @@ class EventListener(threading.Thread):
         self._failures = 0
 
     def run(self) -> None:
-        consume = type(self)._consume.retry_with(sleep=self._stop_event.wait)
         try:
-            consume(self)
+            self._consume()
         except httpx.HTTPStatusError as exc:
             if not self._stop_event.is_set():
                 log.error("listener stopped: HTTP %d from %s, check the URL and token", exc.response.status_code, self._url)

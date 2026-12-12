@@ -4,12 +4,11 @@ import threading
 
 from mcpeers.worker.dispatcher import Dispatcher
 from mcpeers.worker.listener import EventListener
-from mcpeers.worker.settings import WorkerSettings
+from mcpeers.worker.settings import settings
 from mcpeers.worker.store import EventStore
 
 
 def main() -> None:
-    settings = WorkerSettings()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     
     stop = threading.Event()
