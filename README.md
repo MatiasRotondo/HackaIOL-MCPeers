@@ -153,6 +153,8 @@ Se abre en <http://localhost:3000>, sin login. Muestra:
 - las posiciones abiertas con su resultado por realizar;
 - un radar con la distancia de cada precio a su precio habitual.
 
+**En AWS**, el bot, el exportador y Grafana se deployan con el resto del sistema, con el perfil `trading` de `deploy/docker-compose.yml` (ver [`docs/deploy.md`](docs/deploy.md#bot-de-trading-y-dashboard-opcional)).
+
 El JSON del dashboard se regenera con `.venv/bin/python -m trading.dashboard.build_dashboard`. Para comprobar que anda, `curl -s localhost:3000/api/datasources/uid/trading/health` tiene que responder `"status":"OK"`.
 
 ## El agente de inversiones

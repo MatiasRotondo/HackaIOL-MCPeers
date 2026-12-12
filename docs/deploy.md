@@ -97,6 +97,36 @@ make deploy
 
 Un bot admite un solo lector: con el Gateway deployado, no corras el Gateway local con el mismo token.
 
+## Bot de trading y dashboard (opcional)
+
+Son tres contenedores con el perfil `trading`, así que no arrancan si no se activa ese perfil:
+
+- **`trading`:** el bot (`trading.aggressive`).
+- **`trading-exporter`:** pasa los datos a SQLite.
+- **`grafana`:** el dashboard.
+
+El bot y el exportador usan la misma imagen que el Gateway y comparten el volumen `trading`. Grafana lo monta en solo lectura. Grafana no publica puertos: Caddy lo sirve en `https://mcpeers.summifai.net/<DASHBOARD_TOKEN>/dashboard/`, con acceso anónimo de solo lectura.
+
+```bash
+make secrets                                   # genera DASHBOARD_TOKEN si falta
+make config KEY=IOL_API_URL VALUE=https://api.iolinversiones.com
+make secreto KEY=IOL_USERNAME
+make secreto KEY=IOL_PASSWORD
+make config KEY=IOL_LIVE VALUE=1               # SOLO con el OK explícito del equipo
+make config KEY=TRADING_AUTONOMOUS VALUE=1     # el bot opera sin aprobación por orden (decisión 24)
+make config KEY=COMPOSE_PROFILES VALUE=trading
+make deploy
+make dashboard                                 # URL del dashboard
+```
+
+**Cuidados:**
+
+- **Una sola instancia del bot.** Antes de deployar hay que apagar el bot local: al arrancar, el bot cancela todas las órdenes pendientes de la cuenta, y dos bots en paralelo duplican las compras.
+- **Horario:** el bot corre con hora de Buenos Aires. Termina a las 16:58 y no se reinicia (`restart: on-failure`).
+- **Sin las variables:** sin `IOL_LIVE=1` y `TRADING_AUTONOMOUS=1`, el bot igual arranca y cancela las órdenes pendientes, pero falla en la primera orden que intenta mandar. El exportador y el dashboard solo leen.
+- **Con el worker:** `refresh.sh` agrega `COMPOSE_PROFILES=worker` al final del `.env` cuando hay `WORKER_EVENTS_URL`, y esa línea pisa a `trading`. Para usar los dos hay que cambiar esa línea en `infra/user_data.sh.tftpl` por `worker,trading`.
+- **Comprobar que anda:** `make logs` muestra el estado de los contenedores. Además, `make dashboard` tiene que abrir el dashboard con datos.
+
 ## Pasar a la cuenta de prueba de IOL (OAuth)
 
 El Gateway es servidor OAuth para Claude Desktop y cliente OAuth de IOL (diseño B). Con `IOL_TARGET=mock` el OAuth queda apagado y se usa el modo `token`.

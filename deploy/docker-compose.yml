@@ -91,6 +91,64 @@ services:
     mem_limit: 384m
     logging: *logging
 
+  trading:
+    <<: *hardening
+    image: ${IMAGE}
+    profiles: [trading]
+    restart: on-failure
+    command: ["sh", "-c", "python -u -m trading.aggressive 2>&1 | tee -a /data/aggressive.stdout"]
+    environment: &trading-env
+      TZ: America/Argentina/Buenos_Aires
+      TRADING_STATE: /data
+      TRADING_AUTONOMOUS: ${TRADING_AUTONOMOUS:-0}
+      IOL_LIVE: ${IOL_LIVE:-0}
+      IOL_API_URL:
+      IOL_SANDBOX_HOSTS:
+      IOL_USERNAME:
+      IOL_PASSWORD:
+    volumes:
+      - trading:/data
+    mem_limit: 256m
+    logging: *logging
+
+  trading-exporter:
+    <<: *hardening
+    image: ${IMAGE}
+    profiles: [trading]
+    command: ["python", "-u", "-m", "trading.dashboard.exporter"]
+    environment: *trading-env
+    volumes:
+      - trading:/data
+    mem_limit: 256m
+    logging: *logging
+
+  grafana:
+    <<: *hardening
+    image: grafana/grafana:11.4.0
+    profiles: [trading]
+    tmpfs:
+      - /tmp:size=256m
+    depends_on: [trading-exporter]
+    environment:
+      GF_INSTALL_PLUGINS: frser-sqlite-datasource
+      GF_PATHS_PROVISIONING: /trading/provisioning
+      GF_SERVER_ROOT_URL: https://${DOMAIN}/${DASHBOARD_TOKEN:-}/dashboard/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_LOG_MODE: console
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /trading/provisioning/dashboards/trading.json
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 5s
+    volumes:
+      - trading:/trading:ro
+      - grafana:/var/lib/grafana
+    mem_limit: 384m
+    logging: *logging
+
   caddy:
     <<: *hardening
     image: ${CADDY_IMAGE}
@@ -104,6 +162,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN}
       MCP_TOKEN: ${MCP_TOKEN:-}
+      DASHBOARD_TOKEN: ${DASHBOARD_TOKEN:-}
     volumes:
       - caddy_data:/data
       - caddy_config:/config
@@ -115,5 +174,7 @@ volumes:
   agent:
   inversiones:
   worker:
+  trading:
+  grafana:
   caddy_data:
   caddy_config:

@@ -59,9 +59,16 @@
 	}
 }
 
+(dashboard) {
+	handle /{$DASHBOARD_TOKEN}/dashboard* {
+		reverse_proxy grafana:3000
+	}
+}
+
 https://{$DOMAIN} {
 	import hardening
 	import docs
+	import dashboard
 	handle {
 		import gateway
 	}

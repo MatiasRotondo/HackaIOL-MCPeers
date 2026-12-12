@@ -13,6 +13,7 @@ RUN groupadd --system --gid 10001 app \
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY mcpeers ./mcpeers
+COPY trading ./trading
 COPY deploy/docker-compose.yml ./deploy/docker-compose.yml
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
