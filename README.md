@@ -55,6 +55,7 @@ Cualquier cliente con servidores MCP remotos (Streamable HTTP) y OAuth. Se agreg
 | *"Creá una estrategia manual que venda 1 MELI si está por debajo de su media de 10 semanas, tope $30.000 por orden"* | Tarjeta con lo que pediste vs. lo que entendió el agente, para **firmar** o rechazar |
 | *"Evaluá mis estrategias ahora"* | Si se cumple, la orden te llega por Telegram y a la tarjeta |
 | *"Mostrame cómo vienen MELI y GGAL"* | Vista con gráficos que arma el agente |
+| *"Borrá la estrategia de MELI"* | La borra (`borrar_estrategia`, o el botón **Borrar** de la tarjeta): el agente ya no puede operar con ese mandato |
 | *"Pausá todo"* / *"Verificá el audit log"* | Botón de pánico y log íntegro |
 
 > La cuenta de prueba quedó sin pesos disponibles, así que IOL rechaza las compras por saldo: para ver una orden completa, usá una venta.
