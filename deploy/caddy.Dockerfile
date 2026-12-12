@@ -7,3 +7,4 @@ FROM caddy:2
 COPY --from=build /usr/bin/caddy /usr/bin/caddy
 COPY deploy/Caddyfile.token /etc/caddy/Caddyfile.token
 COPY deploy/Caddyfile.oauth /etc/caddy/Caddyfile.oauth
+COPY deploy/docs /srv/docs
