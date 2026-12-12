@@ -5,7 +5,7 @@ import json
 import os
 import sys
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator
+from typing import Any, AsyncGenerator
 
 from mcp import types
 from mcp.server.lowlevel import Server
@@ -171,7 +171,7 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
     gw = Gateway(upstream)
 
     @asynccontextmanager
-    async def lifespan(_server: Any) -> AsyncIterator[dict[str, Any]]:
+    async def lifespan(_server: Any) -> AsyncGenerator[dict[str, Any]]:
         await gw.upstream.start()
         try:
             yield {"gateway": gw}
