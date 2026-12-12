@@ -87,7 +87,7 @@ Para verificarlo, corré `make probar-gateway` y `uv run python -m pytest -q tes
 | [`docs/arquitectura.md`](docs/arquitectura.md) | Las piezas y el flujo de una orden |
 | [`docs/probar.md`](docs/probar.md) | Guía de prueba paso a paso y limitaciones conocidas |
 | [`docs/demo.md`](docs/demo.md) | Guion del demo de 3 minutos |
-| [`docs/desarrollo.md`](docs/desarrollo.md) | Desarrollo en local, Telegram y varios usuarios |
+| [`docs/desarrollo.md`](docs/desarrollo.md) | Desarrollo en local, las reglas, Telegram, varios usuarios, el bot de trading y el arbitraje |
 | [`docs/deploy.md`](docs/deploy.md) | Deploy en AWS, bot de trading y dashboard |
 | [`docs/contrato-agente.md`](docs/contrato-agente.md) | Qué se dicen el Gateway, el agente y el MCP de inversiones |
 | [`docs/decisiones.md`](docs/decisiones.md) | Decisiones de diseño |
