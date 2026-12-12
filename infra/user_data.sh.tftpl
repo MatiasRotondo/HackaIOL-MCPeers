@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+
+dnf install -y docker
+systemctl enable --now docker
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+mkdir -p /opt/mcpeers
+cat > /opt/mcpeers/docker-compose.yml <<'MCPEERS_COMPOSE'
+${compose}
+MCPEERS_COMPOSE
+
+cat > /opt/mcpeers/Caddyfile <<'MCPEERS_CADDY'
+${caddyfile}
+MCPEERS_CADDY
+
+cat > /opt/mcpeers/refresh.sh <<'MCPEERS_REFRESH'
+#!/bin/bash
+set -euo pipefail
+cd /opt/mcpeers
+aws ssm get-parameters-by-path --region ${region} --path /mcpeers --with-decryption \
+  --query 'Parameters[].[Name,Value]' --output text | sed 's#^/mcpeers/##; s#\t#=#' > .env
+echo "IMAGE=${image}" >> .env
+echo "DOMAIN=${domain}" >> .env
+chmod 600 .env
+aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
+docker compose --env-file .env pull
+docker compose --env-file .env up -d --remove-orphans
+docker image prune -f
+MCPEERS_REFRESH
+chmod +x /opt/mcpeers/refresh.sh
+
+/opt/mcpeers/refresh.sh || echo "Todavía no hay imagen en ECR: corré make -C infra deploy"
