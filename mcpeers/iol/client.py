@@ -75,25 +75,40 @@ class IOLClient:
     async def get_portfolio(self) -> Any:
         return await self.call("get_portfolio")
 
-    async def get_asset_quote(self, symbol: str) -> Any:
-        return await self.call("get_asset_quote", {"symbol": symbol})
+    async def get_asset_quote(self, symbol: str, market: str = "BCBA", term: str = "t1") -> Any:
+        return await self.call("get_asset_quote", {"symbol": symbol, "market": market, "term": term})
 
-    async def get_asset_info(self, symbol: str) -> Any:
-        return await self.call("get_asset_info", {"symbol": symbol})
+    async def get_asset_info(self, symbol: str, market: str = "BCBA") -> Any:
+        return await self.call("get_asset_info", {"symbol": symbol, "market": market})
 
-    async def get_price_history(self, symbol: str, from_date: str, to_date: str) -> Any:
-        return await self.call("get_price_history", {"symbol": symbol, "from_date": from_date, "to_date": to_date})
+    async def get_price_history(self, symbol: str, from_date: str, to_date: str, market: str = "BCBA") -> Any:
+        return await self.call("get_price_history", {"symbol": symbol, "market": market, "from_date": from_date,
+                                                     "to_date": to_date})
 
-    async def validate_order(self, symbol: str, side: str, quantity: float, price: float | None = None) -> Any:
-        return await self.call("validate_order", {"symbol": symbol, "side": side, "quantity": quantity, "price": price})
+    @staticmethod
+    def order(asset: str, side: str, quantity: float | None = None, limit_price: float | None = None, *,
+              amount: float | None = None, market: str = "BCBA", settlement_term: str = "t1",
+              rationale: str = "unspecified") -> dict[str, Any]:
+        return {"asset": asset, "market": market, "side": side, "type": "limit" if limit_price else "market",
+                "settlement_term": settlement_term, "quantity": quantity, "amount": amount, "limit_price": limit_price,
+                "rationale": rationale}
 
-    async def place_order(self, symbol: str, side: str, quantity: float, price: float | None = None, *,
-                          human_approved: bool = False) -> Any:
-        return await self.call("place_order", {"symbol": symbol, "side": side, "quantity": quantity, "price": price},
+    async def validate_order(self, asset: str, side: str, quantity: float | None = None,
+                             limit_price: float | None = None, **kwargs: Any) -> Any:
+        return await self.call("validate_order", self.order(asset, side, quantity, limit_price, **kwargs))
+
+    async def place_order(self, asset: str, side: str, quantity: float | None = None, limit_price: float | None = None,
+                          *, human_approved: bool = False, **kwargs: Any) -> Any:
+        body = self.order(asset, side, quantity, limit_price, **kwargs)
+        validation = await self.call("validate_order", body)
+        result = validation.get("result", validation) if isinstance(validation, dict) else {}
+        if not result.get("validation_id"):
+            raise IOLToolError("validate_order", f"la orden no quedó validada: {result}")
+        return await self.call("place_order", {**body, "validation_id": result["validation_id"]},
                                human_approved=human_approved)
 
-    async def get_order_status(self, order_id: str) -> Any:
-        return await self.call("get_order_status", {"order_id": order_id})
+    async def get_order_status(self, order_id: int) -> Any:
+        return await self.call("get_order_status", {"order_id": int(order_id)})
 
 
 def _session(target: str) -> tuple[Client, str]:

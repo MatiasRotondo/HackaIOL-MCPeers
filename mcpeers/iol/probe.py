@@ -28,9 +28,11 @@ async def probe_mcp(c: IOLClient) -> None:
             print(f"   {t.name}({', '.join((t.input_schema or {}).get('properties', {}))})")
         print(f"✅ MCP get_asset_quote SPY: {raw(await c.get_asset_quote('SPY'))}")
         return
-    print(f"✅ MCP get_asset_quote SPY: {(await c.get_asset_quote('SPY'))['ultimoPrecio']}")
+    quote = await c.get_asset_quote("SPY")
+    print(f"✅ MCP get_asset_quote SPY: {quote['trade']['lot_price']['value']:,.2f} {quote['trade']['lot_price']['currency']}")
     check = await c.validate_order("SPY", "buy", 1)
-    print(f"✅ MCP validate_order 1 SPY: total {check['total']:,.2f} [ILUSTRATIVO]")
+    check = check.get("result", check)
+    print(f"✅ MCP validate_order 1 SPY: {check['status']} (validation_id {check['validation_id'][:8]}…)")
 
 
 async def probe_api(api: IOLApi, mcp: IOLClient | None) -> None:
