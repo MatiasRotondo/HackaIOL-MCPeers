@@ -8,3 +8,5 @@
 | 4 | **El Gateway es la única puerta** a IOL y a la persona; el agente queda detrás | Las reglas viven fuera del LLM y no se pueden saltear |
 | 5 | **Policies en Cedar**, fail-closed | Deterministas, legibles y con el motivo de cada decisión |
 | 6 | **El agente usa Claude Sonnet 5.5** | Buen balance entre costo y capacidad para interpretar pedidos y usar tools |
+| 7 | **El Gateway usa el MCP de IOL y también la API REST**, con un mock propio de la API en `/api` | IOL no publica sandbox para la API nueva (`api-sandbox.invertironline.com` ya no resuelve DNS) y el sábado no hay mercado. Las respuestas del mock son [SUPUESTO]: la colección de Postman no trae ejemplos |
+| 8 | **Target `sandbox` para el simulador de la competencia**, y el tipo de entorno lo decide el host de la URL y no la etiqueta | En el sandbox se opera sin aprobación porque es plata ficticia [SUPUESTO: confirmarlo con la organización]. Con la etiqueta sola, `mock-http` apuntando a la API real dejaba pasar órdenes reales |

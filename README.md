@@ -34,7 +34,8 @@ make mock               # el mock del MCP de IOL en http://127.0.0.1:8765/mcp
 
 | Carpeta | Qué es |
 |---|---|
-| `mcpeers/mock/` | Mock del MCP de IOL: las tools core con datos sintéticos, para desarrollar sin plata real ni mercado |
+| `mcpeers/mock/` | Mock de IOL: el MCP (tools core) y la API REST (`/api`) sobre la misma cuenta sintética, para desarrollar sin plata real ni mercado |
+| `mcpeers/iol/` | Conexión a IOL: cliente MCP (`client.py`, OAuth para el real) y cliente de la API REST (`api.py`), con el guard aplicado a las operaciones |
 | `mcpeers/guard/` | Guard de Claude Code: bloquea las tools operativas contra la cuenta real |
 | `docs/` | Arquitectura y decisiones |
 | `AGENTS.md` / `CLAUDE.md` | Contexto y reglas para los agentes de código del equipo |
