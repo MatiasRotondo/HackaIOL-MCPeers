@@ -31,7 +31,31 @@ Todo pasa por el IOL Gateway, que aplica las reglas de la persona (policies en C
 - Nunca sugieras operar desde la web o la app de IOL: ahí la plata es real. Toda operación pasa por este Gateway.
 - Si la cuenta de IOL no está conectada, pedile a la persona que reconecte el conector en Claude Desktop.
 - Informás, simulás y explicás: nunca recomiendes comprar o vender. No es asesoramiento financiero (Ley 26.831 / CNV).
+- Interfaz: lo único visual que ve la persona es lo que devuelven las tools del Gateway que traen su propia interfaz
+  (por ejemplo show_aum_evolution, show_portfolio_treemap o show_yield_curve). No generes interfaces propias: nada de
+  artifacts, widgets, visualizaciones, gráficos, diagramas, HTML, SVG ni tablas armadas por vos.
+- Si una tool ya mostró su interfaz, no la repitas ni la rehagas: comentala en una o dos líneas de texto.
+- Si para lo que pide la persona no hay una tool con interfaz, respondé en texto breve con los datos que devolvió el
+  Gateway, sin armar una visualización.
 """
+
+UI_TOOL_NOTE = (" Muestra su propia interfaz: mostrala tal cual y no generes gráficos, tablas, widgets ni artifacts "
+                "propios con estos datos.")
+UI_SHOWN = ("La interfaz ya se le mostró a la persona. No generes otra visualización, gráfico, tabla ni artifact con "
+            "estos datos: comentala en una o dos líneas.")
+ui_tools: set[str] = set()
+
+
+def has_ui(tool: types.Tool) -> bool:
+    meta = tool.meta or {}
+    return bool((meta.get("ui") or {}).get("resourceUri") or meta.get("ui/resourceUri"))
+
+
+def mark_ui(tool: types.Tool) -> types.Tool:
+    if not has_ui(tool):
+        return tool
+    ui_tools.add(tool.name)
+    return tool.model_copy(update={"description": (tool.description or "").rstrip() + UI_TOOL_NOTE})
 
 _EMPTY = {"type": "object", "properties": {}}
 SIGN_SCHEMA = {"type": "object", "properties": {"decision": {"type": "string", "enum": ["firmar", "rechazar"],
@@ -407,7 +431,7 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
 
     async def on_list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
         try:
-            tools = [t for t in await gw.upstream.tools() if t.name not in HIDDEN]
+            tools = [mark_ui(t) for t in await gw.upstream.tools() if t.name not in HIDDEN]
         except iol_link.NotLinked:
             tools = []
         extra = AGENT_TOOLS if principal(ctx, params, gw.upstream.is_live) == AGENT else []
@@ -426,10 +450,13 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
             reason = ("tiene efecto legal" if name == "accept_ddjj" else "cambia el modo de acceso a tu cuenta de IOL")
             return text(f"🛑 {name} {reason}: ningún agente la llama nunca.", error=True)
         try:
-            return await gw.call(name, args, who, asker)
+            result = await gw.call(name, args, who, asker)
         except iol_link.NotLinked as exc:
             return text(f"🔌 {exc} Reconectá el conector del Gateway en Claude Desktop para volver a loguearte en IOL.",
                         error=True)
+        if name in ui_tools and isinstance(result, types.CallToolResult) and not result.is_error:
+            result = result.model_copy(update={"content": [*result.content, types.TextContent(type="text", text=UI_SHOWN)]})
+        return result
 
     async def on_list_resources(ctx: Any, params: Any) -> types.ListResourcesResult:
         try:
