@@ -276,7 +276,7 @@ class Gateway:
             order["type"] = "limit"
         decision, ctx = await self.decide("place_order", order, who)
         if decision.action == "deny":
-            return cards.receipt("Orden bloqueada por tus reglas", [decision.reason], "mal", True)
+            return cards.receipt("Orden bloqueada por tus reglas", [decision.reason], "mal")
         reason = decision.reason if decision.action == "ask" else "Confirmá la orden: el asistente no opera por vos."
         pid = requests.create("place_order", order, who, reason, monto_ars=ctx.get("monto_ars"))
         await notify.order(pid)
@@ -574,8 +574,8 @@ def keep_extensions() -> None:
 
     original = methods.serialize_server_result
 
-    def serialize(method: str, version: str, result: dict[str, Any]) -> dict[str, Any]:
-        out = original(method, version, result)
+    def serialize(method: str, version: str, result: dict[str, Any], *args: Any, **kwargs: Any) -> dict[str, Any]:
+        out = original(method, version, result, *args, **kwargs)
         extensions = (result.get("capabilities") or {}).get("extensions") if method == "initialize" else None
         if extensions:
             out["capabilities"] = {**out.get("capabilities", {}), "extensions": extensions,
