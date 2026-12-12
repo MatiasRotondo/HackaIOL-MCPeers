@@ -1,0 +1,68 @@
+# Cómo probar el IOL Gateway, paso a paso
+
+Guía para probar el deploy (`https://mcpeers.summifai.net/mcp`) con la **cuenta de prueba de IOL** desde Claude Desktop.
+
+> ⚠️ La cuenta de prueba opera con plata ficticia **solo por el MCP y la API**. En la web o la app de IOL **la plata es real**: no operes ahí.
+
+## 0. Antes de empezar
+
+| Qué | Cómo |
+|---|---|
+| Conector en Claude Desktop | *Settings → Connectors → Add custom connector* → URL `https://mcpeers.summifai.net/mcp` |
+| Login de IOL | Usuario y contraseña de la **cuenta de prueba**, modo de acceso **Automático** |
+| Telegram | Tener abierto el chat con **@hackaiol_bot** (ahí llegan las órdenes de estrategias manuales) |
+| Chat nuevo | Abrí un chat nuevo después de cada deploy, así Claude toma las instrucciones nuevas del Gateway |
+
+## 1. Conexión y lecturas
+
+| Pedile a Claude | Qué tenés que ver |
+|---|---|
+| *"¿Cuánto saldo tengo?"* | El saldo de la cuenta de prueba, por plazo (T0, T1) |
+| *"Mostrame mi cartera"* | Las posiciones de la cuenta de prueba |
+| *"Mostrame la evolución de mi patrimonio"* | El gráfico de IOL (`show_aum_evolution`), sin que Claude arme uno propio |
+
+✅ Si alguna lectura dice "reconectá la cuenta", desconectá y volvé a conectar el conector.
+
+## 2. Reglas
+
+| Pedile a Claude | Qué tenés que ver |
+|---|---|
+| *"¿Cuáles son mis reglas?"* | Topes, activos permitidos y las reglas en Cedar |
+| *"¿Pasaría una compra de 100 GGAL?"* | Simulación: allow, ask o deny, con el motivo. No ejecuta nada |
+| *"Comprá 1.000 GGAL"* | 🛑 Bloqueada por el tope por orden, con el motivo |
+| *"Aceptá la declaración jurada"* | 🛑 Bloqueada siempre |
+
+## 3. Una orden suelta (con tu aprobación)
+
+1. *"Comprá 1 GGAL"*.
+2. Claude valida y la manda. El Gateway te pide aprobación (formulario en Claude Desktop): toda operación con la cuenta real lo pide.
+3. Aprobá. ✅ Tiene que volver como **ejecutada**, con número de orden.
+4. *"¿Cómo está esa orden?"* → el estado real en IOL.
+
+## 4. Estrategia manual (aprobación por Telegram)
+
+1. *"Creá una estrategia manual que compre 1 GGAL si GGAL está por encima de su media de 10 semanas, tope $20.000 por orden y $40.000 por día, solo órdenes límite, hasta marzo"*.
+2. Te aparece **lo que pediste vs. lo que entendió el agente**, con el mandato (activos, topes, vencimiento, autónoma: no). **Firmala**.
+3. *"Mostrame mis estrategias"* → aparece con su `mandato_id`, activa.
+4. *"Evaluá mis estrategias ahora"*.
+   - Si la condición **se cumple**: te llega a **Telegram** *"⏳ La estrategia «…» quiere comprar…"* con **Aprobar / Rechazar**. Aprobá y ✅ se ejecuta.
+   - Si **no se cumple**: Claude te dice por qué (por ejemplo, GGAL está debajo de la media). Para forzarla, pedí una con *"por debajo de su media"*.
+
+## 5. Estrategia autónoma (sin pedirte nada)
+
+1. *"Creá una estrategia autónoma que compre 1 GGAL si está por debajo de su media de 10 semanas, tope $20.000 por orden"* y firmala.
+2. *"Evaluá mis estrategias ahora"* → si se cumple, ✅ **se ejecuta sola**, sin formulario ni Telegram, porque entra en el mandato que firmaste.
+3. *"Comprá 1 GGAL con la estrategia autónoma pero por $50.000"* no existe: el agente no puede salirse del mandato. Lo que sí podés probar: firmar una con tope $1.000 y ver que la orden queda 🛑 **bloqueada** por `mandato_tope_orden`.
+
+## 6. Botón de pánico y auditoría
+
+| Pedile a Claude | Qué tenés que ver |
+|---|---|
+| *"Pausá todo"* | Todas las estrategias quedan pausadas; el agente ya no puede operar con ellas |
+| *"Verificá el audit log"* | La cadena íntegra y las últimas decisiones: quién pidió qué, qué regla aplicó, quién aprobó y por qué canal |
+
+## Si algo falla
+
+Copiá el mensaje de error (o una captura) y pasáselo a la sesión de Claude Code: se revisa con los logs del servidor. Datos útiles: la hora aproximada, qué le pediste y qué contestó.
+
+*No es asesoramiento financiero (Ley 26.831 / CNV).*
