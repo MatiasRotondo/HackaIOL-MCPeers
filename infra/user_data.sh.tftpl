@@ -41,3 +41,5 @@ MCPEERS_REFRESH
 chmod 0700 /opt/mcpeers/refresh.sh
 
 /opt/mcpeers/refresh.sh || echo "Todavía no hay imágenes en ECR: corré make -C infra deploy"
+
+systemctl restart amazon-ssm-agent
