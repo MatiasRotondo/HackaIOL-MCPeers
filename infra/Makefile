@@ -77,7 +77,7 @@ url: ## Muestra la URL para el conector de Claude Desktop
 	else echo "$$(terraform output -raw url)/$$($(AWS) ssm get-parameter --name /mcpeers/MCP_TOKEN --with-decryption --query Parameter.Value --output text)/mcp"; fi
 
 logs: ## Estado de los contenedores y últimas líneas de logs (también en CloudWatch /mcpeers/app)
-	@id=$$($(AWS) ssm send-command --instance-ids $(INSTANCE) --document-name AWS-RunShellScript --parameters commands="cd /opt/mcpeers && docker compose --env-file .env ps --format \"table {{.Service}}\t{{.Status}}\" && docker compose --env-file .env logs --no-log-prefix --tail 25 gateway 2>&1 | tail -25" --query Command.CommandId --output text); \
+	@id=$$($(AWS) ssm send-command --instance-ids $(INSTANCE) --document-name AWS-RunShellScript --parameters '{"commands":["cd /opt/mcpeers && docker compose --env-file .env ps -a && docker compose --env-file .env logs --no-log-prefix --tail 25 gateway 2>&1"]}' --query Command.CommandId --output text); \
 	sleep 5; $(AWS) ssm get-command-invocation --command-id $$id --instance-id $(INSTANCE) --query StandardOutputContent --output text
 
 shell: ## Abre una terminal en la instancia por SSM (sin SSH)
