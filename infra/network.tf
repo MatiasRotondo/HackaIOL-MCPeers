@@ -36,31 +36,38 @@ resource "aws_route_table_association" "public" {
 
 resource "aws_security_group" "gateway" {
   name        = "mcpeers-gateway"
-  description = "HTTPS publico del IOL Gateway via Caddy; sin SSH"
+  description = "Solo HTTPS de entrada y HTTPS de salida; sin SSH"
   vpc_id      = aws_vpc.main.id
+  tags        = { Name = "mcpeers-gateway" }
+}
 
-  ingress {
-    description = "HTTP para el desafio de Lets Encrypt y redireccion a HTTPS"
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+resource "aws_vpc_security_group_ingress_rule" "https" {
+  security_group_id = aws_security_group.gateway.id
+  description       = "HTTPS publico (Caddy, certificado por TLS-ALPN)"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+  cidr_ipv4         = "0.0.0.0/0"
+}
 
-  ingress {
-    description = "HTTPS"
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+resource "aws_vpc_security_group_egress_rule" "https" {
+  security_group_id = aws_security_group.gateway.id
+  description       = "HTTPS saliente: IOL, Anthropic, Lets Encrypt, ECR, SSM, CloudWatch, paquetes"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+  cidr_ipv4         = "0.0.0.0/0"
+}
 
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+resource "aws_default_security_group" "main" {
+  vpc_id = aws_vpc.main.id
+  tags   = { Name = "mcpeers-default-sin-reglas" }
+}
 
-  tags = { Name = "mcpeers-gateway" }
+resource "aws_flow_log" "main" {
+  vpc_id               = aws_vpc.main.id
+  traffic_type         = "REJECT"
+  log_destination_type = "cloud-watch-logs"
+  log_destination      = aws_cloudwatch_log_group.flow.arn
+  iam_role_arn         = aws_iam_role.flow_logs.arn
 }

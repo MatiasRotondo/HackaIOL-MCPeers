@@ -103,6 +103,69 @@ make gateway PUBLICO=<dominio-del-túnel>            # el Gateway acepta ese dom
 
 En Claude Desktop: **Settings → Connectors → Add custom connector** con `https://<dominio-del-túnel>/mcp`. Probá pedirle *"Comprá 2 SPY"*: el Gateway te muestra un formulario para aprobarla, que Claude no puede responder por vos.
 
+## Conectar el Gateway con la cuenta de prueba de IOL (OAuth)
+
+El demo opera contra la **cuenta de prueba de IOL**, que usa plata ficticia **solo a través del MCP y la API**.
+⚠️ **Si se opera desde la web o la app de IOL, la plata es real.** El Gateway nunca manda a nadie ahí.
+
+Cómo funciona: al agregar el conector en Claude Desktop aparece **Conectar**. Te lleva al login oficial de IOL (en `mcp.invertironline.com`), elegís el modo de acceso y volvés a Claude conectado. El Gateway guarda el token de IOL cifrado y le da a Claude un token propio: **Claude nunca ve el token de IOL**.
+
+```mermaid
+sequenceDiagram
+    actor P as Persona
+    participant C as Claude Desktop
+    participant G as IOL Gateway
+    participant I as IOL (login + MCP)
+    C->>G: /mcp sin token → 401
+    C->>G: /register y /authorize
+    G-->>P: redirige al login de IOL
+    P->>I: usuario, contraseña y modo de acceso
+    I-->>G: /oauth/callback con el código
+    G->>I: cambia el código por el token de IOL (lo guarda cifrado)
+    G-->>C: código del Gateway → token del Gateway
+    C->>G: tools con el token del Gateway
+    G->>I: tools con el token de IOL (pasando por las reglas)
+```
+
+**1. Configurar el `.env`**
+
+```bash
+IOL_TARGET=real                               # el MCP de IOL (mcp.invertironline.com)
+IOL_LIVE=1                                    # permite operar; sin esto, las órdenes se bloquean
+GATEWAY_PUBLIC_URL=https://<dominio-público>  # donde vuelve el login de IOL (en local: http://127.0.0.1:8766)
+GATEWAY_PUBLIC_HOST=<dominio-público>         # el mismo dominio, sin https://
+GATEWAY_SECRET_KEY=<64 caracteres hex>        # cifra el token de IOL: python3 -c "import secrets;print(secrets.token_hex(32))"
+```
+
+**2. Levantar el Gateway**
+
+```bash
+make gateway
+```
+
+Tiene que imprimir `OAuth activo` y la URL del callback.
+
+**3. Conectarlo desde Claude Desktop**
+
+**Settings → Connectors → Add custom connector** con `https://<dominio-público>/mcp` y tocá **Conectar**. En la pantalla de IOL:
+
+- entrá con el usuario de la **cuenta de prueba**;
+- elegí el modo **Automático**: las aprobaciones las da el Gateway. *Confirmar operaciones* manda links de confirmación y *Solo lectura* no deja operar;
+- aceptá los términos y tocá **Autorizar acceso**.
+
+**4. Probar**
+
+Pedile a Claude *"¿Cuánto saldo tengo?"* y después *"Comprá 1 GGAL"*. Con la cuenta de IOL, **toda operación pide tu aprobación** en un formulario que Claude no puede responder.
+
+**Verificar sin Claude** (sin loguearse):
+
+```bash
+curl -s https://<dominio-público>/.well-known/oauth-authorization-server   # metadatos OAuth del Gateway
+curl -s -o /dev/null -w "%{http_code}\n" -X POST https://<dominio-público>/mcp   # 401: pide login
+```
+
+Si el token de IOL vence, el Gateway lo renueva solo. Si se revoca desde IOL, Claude pide volver a conectar.
+
 ## Conexión a IOL por MCP y por API
 
 `mcpeers/iol/` tiene los dos clientes: `IOLClient` (MCP de IOL) y `IOLApi` (API REST, con token que se renueva solo). `IOL_TARGET` elige contra qué se conectan:
@@ -199,7 +262,7 @@ Los montos son `[ILUSTRATIVO]` y se cambian en `state/parametros.json`. Cada dec
 
 | Carpeta o archivo | Qué es |
 |---|---|
-| `mcpeers/gateway/` | El IOL Gateway: reglas Cedar (`reglas.cedar`, `policy.py`), contexto de cada orden, aprobaciones con código de un uso, audit log y el servidor MCP (`server.py`) |
+| `mcpeers/gateway/` | El IOL Gateway: reglas Cedar (`reglas.cedar`, `policy.py`), contexto de cada orden, aprobaciones con código de un uso, audit log, OAuth con IOL (`iol_link.py`) y para Claude Desktop (`auth.py`), conexión con IOL (`upstream.py`) y el servidor MCP (`server.py`) |
 | `mcpeers/mock/` | Mock de IOL: el MCP (tools core) y la API REST (`/api`) sobre la misma cuenta sintética, para desarrollar sin plata real ni mercado |
 | `mcpeers/iol/` | Conexión a IOL: cliente MCP (`client.py`, OAuth para el real) y cliente de la API REST (`api.py`), con el guard aplicado a las operaciones |
 | `mcpeers/worker/` | Worker de eventos: escucha una URL SSE, guarda en SQLite (`schema.sql`) y despacha a un handler en otro hilo |
@@ -220,6 +283,9 @@ Los montos son `[ILUSTRATIVO]` y se cambian en `state/parametros.json`. Cada dec
 | `OperationBlocked` en el simulador | El host no está anotado como sandbox y se trata como real: revisá `IOL_SANDBOX_HOSTS` |
 | Una orden queda bloqueada por `horario` | Fijá el reloj del demo: `make reloj HORA=2026-12-14T11:05:00` |
 | Claude Desktop no conecta al Gateway | Revisá que `make gateway` tenga `PUBLICO=` con el dominio del túnel y que la URL termine en `/mcp` |
+| El login de IOL vuelve con error o "venció" | El login tiene 10 minutos: volvé a tocar **Conectar** en Claude Desktop |
+| Las órdenes dicen `[cuenta_real] … IOL_LIVE=1` | Falta `IOL_LIVE=1` en el `.env` (o en el deploy) |
+| Claude no ve las tools de IOL | Elegiste *Solo lectura* en el login de IOL, o no está conectado: desconectá y volvé a conectar el conector |
 
 ## Seguridad
 

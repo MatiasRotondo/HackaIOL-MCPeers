@@ -27,3 +27,14 @@ variable "image_tag" {
   type    = string
   default = "latest"
 }
+
+variable "alert_email" {
+  type        = string
+  default     = ""
+  description = "Mail para las alertas de presupuesto; vacío = sin presupuesto"
+}
+
+variable "budget_usd" {
+  type    = string
+  default = "20"
+}

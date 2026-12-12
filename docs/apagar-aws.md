@@ -17,7 +17,7 @@ Muestra las horas que estuvo prendida la instancia, el gasto estimado, el gasto 
 make destroy
 ```
 
-Confirmá con `yes`. Borra la EC2, la IP elástica, el registro `mcpeers.summifai.net`, el repositorio de ECR con sus imágenes, el rol de IAM, el security group, la subred y la VPC.
+Confirmá con `yes`. Borra la EC2 y su disco, la IP elástica, los registros `A` y `CAA` de `mcpeers.summifai.net`, los dos repositorios de ECR con sus imágenes, los grupos de logs, la alarma, el presupuesto (si se creó), los roles de IAM, el security group, los flow logs, la subred y la VPC.
 
 ## 3. Borrar los secretos y el estado
 
@@ -25,7 +25,7 @@ Confirmá con `yes`. Borra la EC2, la IP elástica, el registro `mcpeers.summifa
 make limpiar
 ```
 
-Borra los parámetros `/mcpeers/*` de SSM y el bucket del estado de Terraform.
+Borra **todos** los parámetros `/mcpeers/*` de SSM (secretos y configuración) y el bucket del estado de Terraform, con todas sus versiones.
 
 ## 4. Verificar que no quedó nada
 

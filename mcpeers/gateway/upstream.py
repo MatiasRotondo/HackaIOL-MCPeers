@@ -3,44 +3,97 @@ from __future__ import annotations
 import json
 import os
 from contextlib import AsyncExitStack
-from typing import Any
+from typing import Any, AsyncGenerator
 
+import anyio
+import httpx2
 from mcp import Client, types
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import create_mcp_http_client
+
+from mcpeers.gateway import iol_link
+from mcpeers.iol.targets import declared, resolve
+
+INFO = types.Implementation(name="iol-gateway", version="0.1.0")
+
+
+class IOLBearer(httpx2.Auth):
+    async def async_auth_flow(self, request: httpx2.Request) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
+        request.headers["Authorization"] = f"Bearer {await iol_link.access_token()}"
+        response = yield request
+        if response.status_code == 401:
+            request.headers["Authorization"] = f"Bearer {await iol_link.access_token(force_refresh=True)}"
+            yield request
 
 
 class Upstream:
     def __init__(self, target: str | None = None) -> None:
-        self.target = target or os.environ.get("IOL_TARGET", "mock")
-        self.stack = AsyncExitStack()
+        self.target = declared(target or os.environ.get("IOL_TARGET"))
+        self.kind = "mock" if self.target in ("mock", "mock-http") else resolve(self.target, "mcp").kind
         self.client: Client | None = None
+        self.stack = AsyncExitStack()
+        self.lock = anyio.Lock()
+
+    @property
+    def is_live(self) -> bool:
+        return self.kind in ("sandbox", "real")
 
     def describe(self) -> str:
-        url = os.environ.get("IOL_MOCK_URL")
-        return f"mock ({url})" if self.target == "mock" and url else "mock (en proceso)" if self.target == "mock" else self.target
+        if self.target == "mock":
+            return "mock (en proceso)"
+        return f"{self.kind} ({resolve(self.target, 'mcp').url})"
 
     async def start(self) -> None:
-        if self.target != "mock":
-            raise RuntimeError(f"IOL_TARGET={self.target} todavía no está soportado: usá mock")
-        url = os.environ.get("IOL_MOCK_URL")
-        if url:
-            source: Any = url
-        else:
-            from mcpeers.mock.server import build
-
-            source = build()
-        self.client = await self.stack.enter_async_context(
-            Client(source, client_info=types.Implementation(name="iol-gateway", version="0.1.0")))
+        if not self.is_live:
+            await self._connect()
 
     async def stop(self) -> None:
         await self.stack.aclose()
+        self.client = None
+
+    async def _connect(self) -> Client:
+        async with self.lock:
+            if self.client is not None:
+                return self.client
+            if self.target == "mock":
+                from mcpeers.mock.server import build
+
+                session = Client(build(), client_info=INFO)
+            elif not self.is_live:
+                session = Client(resolve(self.target, "mcp").url, client_info=INFO)
+            else:
+                if not iol_link.linked():
+                    raise iol_link.NotLinked("La cuenta de IOL todavía no está conectada al Gateway.")
+                http = create_mcp_http_client(auth=IOLBearer())
+                session = Client(streamable_http_client(resolve(self.target, "mcp").url, http_client=http),
+                                 client_info=INFO)
+            self.client = await self.stack.enter_async_context(session)
+            return self.client
+
+    async def _reset(self) -> None:
+        old, self.stack, self.client = self.stack, AsyncExitStack(), None
+        with anyio.move_on_after(5):
+            await old.aclose()
 
     async def tools(self) -> list[types.Tool]:
-        assert self.client is not None
-        return list((await self.client.list_tools()).tools)
+        client = await self._connect()
+        try:
+            return list((await client.list_tools()).tools)
+        except iol_link.NotLinked:
+            raise
+        except Exception:
+            await self._reset()
+            return list((await (await self._connect()).list_tools()).tools)
 
     async def call(self, name: str, args: dict[str, Any]) -> types.CallToolResult:
-        assert self.client is not None
-        return await self.client.call_tool(name, args)
+        client = await self._connect()
+        try:
+            return await client.call_tool(name, args)
+        except iol_link.NotLinked:
+            raise
+        except Exception:
+            await self._reset()
+            raise
 
     async def call_json(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         result = await self.call(name, args)
