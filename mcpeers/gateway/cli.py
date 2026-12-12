@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+import json
+import sys
+
+import anyio
+from mcp import Client, types
+
+from mcpeers.gateway import audit, policy, requests, state
+
+
+async def probe(url: str | None) -> None:
+    from mcpeers.gateway.server import build
+
+    async with Client(url or build(), client_info=types.Implementation(name="probar", version="1")) as c:
+        names = sorted(t.name for t in (await c.list_tools()).tools)
+        print(f"✅ Gateway ({'HTTP ' + url if url else 'en proceso'}): {len(names)} tools")
+        balance = await c.call_tool("get_balance", {})
+        print(f"✅ get_balance pasa por las reglas: {'error' if balance.is_error else 'permitido'}")
+        for qty in (1, 2, 20):
+            r = await c.call_tool("simular_orden", {"symbol": "SPY", "side": "buy", "quantity": qty})
+            d = r.structured_content
+            print(f"✅ simular_orden {qty} SPY ({d['monto_ars']:,} ARS): {d['decision']} · {d['motivo'][:70]}")
+        ddjj = await c.call_tool("accept_ddjj", {})
+        print(f"✅ accept_ddjj bloqueada: {ddjj.is_error}")
+
+
+def main(argv: list[str]) -> None:
+    cmd = argv[0] if argv else "reglas"
+    if cmd == "reloj":
+        print(f"Reloj del Gateway: {state.set_clock(argv[1] if len(argv) > 1 else None).isoformat(timespec='minutes')}")
+    elif cmd == "audit":
+        print(json.dumps({**audit.verify(), "ultimas": audit.entries()[-10:]}, ensure_ascii=False, indent=2))
+    elif cmd == "pendientes":
+        print(json.dumps({pid: {k: v for k, v in p.items() if k != "codigo"} for pid, p in requests.pending().items()},
+                         ensure_ascii=False, indent=2))
+    elif cmd == "probar":
+        anyio.run(probe, argv[1] if len(argv) > 1 else None)
+    else:
+        summary = policy.summary()
+        print(json.dumps(summary["parametros"], ensure_ascii=False, indent=2))
+        for r in summary["reglas"]:
+            print(f"  [{r['id']}] ({r['nivel']}) {r['motivo']}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
