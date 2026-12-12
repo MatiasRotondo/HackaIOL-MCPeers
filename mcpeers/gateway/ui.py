@@ -17,7 +17,7 @@ APP_ONLY = {"ui": {"resourceUri": URI, "visibility": ["app"]}}
 SECRET_KEY = "mcpeers/codigos"
 
 STANDARD = {"Column", "Row", "Card", "Text", "Divider", "Button"}
-CUSTOM = {"Metric", "Table", "Badge", "Chart"}
+CUSTOM = {"Metric", "Table", "Badge", "Chart", "Status"}
 VIEW_KINDS = (STANDARD | CUSTOM) - {"Button"}
 MAX_COMPONENTS = 120
 

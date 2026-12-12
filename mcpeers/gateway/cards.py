@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from mcp import types
@@ -8,6 +9,10 @@ from mcpeers.gateway import ui
 from mcpeers.a2ui import Surface
 
 NOTE = "No es asesoramiento financiero (Ley 26.831 / CNV)."
+
+
+def _plain(reason: str) -> str:
+    return re.sub(r"\[[a-z_]+\]\s*", "", reason or "").strip()
 
 
 def _ars(x: Any) -> str:
@@ -50,14 +55,13 @@ def _order_block(s: Surface, pid: str, p: dict[str, Any]) -> str:
     a = p["args"]
     side = "Comprar" if a.get("side") == "buy" else "Vender"
     who = "Estrategia " + p["mandato"] if p.get("mandato") else "Vos, desde el chat"
-    rows = [["Activo", a.get("asset") or a.get("symbol")], ["Cantidad", a.get("quantity") or "—"],
-            ["Monto estimado", _ars(p.get("monto_ars"))], ["Pide", who]]
+    rows = order_rows(p) + [["Pide", who]]
     reasons = p.get("razones") or []
     return s.card(
         s.row(s.text(f"{side} {a.get('quantity') or ''} {a.get('asset') or a.get('symbol')}".strip(), "h3"),
               s.badge("Espera tu OK", "alerta")),
-        s.table(["Orden", ""], rows),
-        s.text("Por qué pide tu OK: " + p["motivo"], "caption"),
+        s.table(["Detalle", ""], rows),
+        s.text("Por qué pide tu OK: " + _plain(p["motivo"]), "caption"),
         s.text("\n".join(f"• {r}" for r in reasons)) if reasons else "",
         s.row(s.button("Aprobar", "aprobar", primary=True, pedido=pid),
               s.button("Rechazar", "rechazar_pedido", pedido=pid)),
@@ -83,7 +87,8 @@ def pending(sigs: dict[str, dict[str, Any]], orders: dict[str, dict[str, Any]],
         blocks.insert(0, s.card(s.text("🔔 Avisos de tus estrategias", "h4"), s.text("\n".join(notices))))
     if not blocks:
         blocks = [s.text("No hay nada esperando tu aprobación.")]
-    root = s.column(s.text("Pendientes", "h2"), *blocks)
+    title = "Confirmá la orden" if len(orders) == 1 and not sigs and not notices else "Esperan tu OK"
+    root = s.column(s.text(title, "h2"), *blocks)
     codes = {fid: f["codigo"] for fid, f in sigs.items()} | {pid: p["codigo"] for pid, p in orders.items()}
     summary = (f"Le mostré a la persona {len(sigs)} estrategias para firmar y {len(orders)} órdenes para aprobar. "
                "Decide ella en la tarjeta (o por Telegram); vos no podés aprobar nada.")
@@ -114,11 +119,20 @@ def strategies(mandates: dict[str, dict[str, Any]], sigs: dict[str, dict[str, An
     return ui.card("Le mostré a la persona sus estrategias. " + (summary or "No hay mandatos."), s, root)
 
 
-def receipt(title: str, lines: list[str], tone: str = "ok", error: bool = False) -> types.CallToolResult:
+def receipt(title: str, lines: list[str], tone: str = "ok", error: bool = False,
+            rows: list[list[Any]] | None = None) -> types.CallToolResult:
     s = Surface()
-    root = s.card(s.row(s.text(title, "h3"), s.badge("listo" if tone == "ok" else "atención", tone)),
-                  s.text("\n".join(lines)))
+    root = s.card(s.status(title, _plain("\n".join(lines)), tone), s.table(["Detalle", ""], rows) if rows else "")
     return ui.card(title + ". " + " ".join(lines), s, root, error=error)
+
+
+def order_rows(p: dict[str, Any]) -> list[list[Any]]:
+    a = p["args"]
+    price = f"$ {float(a['limit_price']):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") \
+        if a.get("limit_price") else "a mercado"
+    return [["Operación", ("Compra" if a.get("side") == "buy" else "Venta") + f" de {a.get('asset')}"],
+            ["Cantidad", a.get("quantity") or "—"], ["Precio", price], ["Monto estimado", _ars(p.get("monto_ars"))],
+            ["Mercado", f"{a.get('market')} · {str(a.get('settlement_term', '')).upper()}"]]
 
 
 def view(messages: list[dict[str, Any]], summary: str) -> types.CallToolResult:

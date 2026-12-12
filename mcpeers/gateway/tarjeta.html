@@ -4,40 +4,68 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  :root { --violeta: #6439FF; --azul: #06083F; --fondo: #F4F4FF; --borde: #E3E1F5; --texto: #1B1D3A; --suave: #5B5E7E;
-          --ok: #0E9F6E; --mal: #D92D20; --alerta: #B54708; }
+  :root { --violeta: #6439FF; --violeta-2: #8B6BFF; --azul: #06083F; --fondo: #F6F5FF; --borde: #E7E4F7;
+          --texto: #1B1D3A; --suave: #6B6E8E; --ok: #0E9F6E; --ok-bg: #E8F7F0; --mal: #D92D20; --mal-bg: #FDEDEC;
+          --alerta: #B54708; --alerta-bg: #FFF4E5; }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-         color: var(--texto); background: transparent; }
-  #root { padding: 4px; }
-  .card { background: #fff; border: 1px solid var(--borde); border-radius: 14px; padding: 16px 18px;
-          box-shadow: 0 1px 2px rgba(6, 8, 63, .06); }
-  .card .card { box-shadow: none; background: var(--fondo); border-color: transparent; padding: 12px 14px; }
-  .col { display: flex; flex-direction: column; gap: 10px; }
+  html, body { margin: 0; background: transparent; }
+  body { font: 14px/1.5 "Inter", -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+         color: var(--texto); -webkit-font-smoothing: antialiased; }
+  #root { padding: 2px; }
+  .shell { background: #fff; border: 1px solid var(--borde); border-radius: 18px; overflow: hidden;
+           box-shadow: 0 8px 24px rgba(6, 8, 63, .08), 0 1px 2px rgba(6, 8, 63, .06); }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 10px 18px;
+           background: linear-gradient(90deg, var(--azul), #1A1466 60%, var(--violeta)); color: #fff;
+           font-size: 12px; font-weight: 600; letter-spacing: .3px; }
+  .brand .logo { width: 20px; height: 20px; border-radius: 6px; background: #fff; color: var(--violeta);
+                 display: grid; place-items: center; font-weight: 800; font-size: 11px; }
+  .brand .sub { margin-left: auto; opacity: .75; font-weight: 500; }
+  .body { padding: 16px 18px 18px; }
+  .card { display: block; }
+  .body > .col > .card, .col > .card + .card { background: var(--fondo); border-radius: 14px; padding: 14px 16px; }
+  .card .card { background: var(--fondo); border-radius: 14px; padding: 14px 16px; }
+  .col { display: flex; flex-direction: column; gap: 12px; }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .row > .metric { flex: 1 1 120px; }
-  .h1, .h2, .h3 { color: var(--azul); font-weight: 750; margin: 0; }
-  .h1 { font-size: 20px; } .h2 { font-size: 17px; } .h3 { font-size: 15px; }
+  .h1, .h2, .h3 { color: var(--azul); font-weight: 750; margin: 0; letter-spacing: -.2px; }
+  .h1 { font-size: 22px; } .h2 { font-size: 18px; } .h3 { font-size: 16px; }
   .h4, .h5 { color: var(--azul); font-weight: 650; margin: 0; font-size: 14px; }
-  .body { margin: 0; white-space: pre-wrap; }
-  .caption { margin: 0; color: var(--suave); font-size: 12px; }
+  .body p.body, p.body { margin: 0; white-space: pre-wrap; padding: 0; }
+  .caption { margin: 0; color: var(--suave); font-size: 12px; text-transform: none; }
   hr { border: 0; border-top: 1px solid var(--borde); margin: 2px 0; width: 100%; }
-  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 650;
-           background: var(--fondo); color: var(--violeta); }
-  .badge.ok { background: #E7F6EF; color: var(--ok); } .badge.mal { background: #FDECEA; color: var(--mal); }
-  .badge.alerta { background: #FEF3E2; color: var(--alerta); }
-  .metric { background: var(--fondo); border-radius: 10px; padding: 8px 12px; }
-  .metric .l { color: var(--suave); font-size: 12px; } .metric .v { color: var(--azul); font-weight: 750; font-size: 16px; }
-  table { border-collapse: collapse; width: 100%; font-size: 13px; }
-  th { text-align: left; color: var(--suave); font-weight: 600; border-bottom: 1px solid var(--borde); padding: 6px 8px; }
-  td { border-bottom: 1px solid var(--borde); padding: 6px 8px; }
-  button { font: inherit; font-weight: 650; border-radius: 10px; padding: 9px 18px; cursor: pointer;
-           border: 1px solid var(--violeta); background: #fff; color: var(--violeta); }
-  button.primary { background: var(--violeta); color: #fff; }
-  button:disabled { opacity: .5; cursor: default; }
-  .estado { margin-top: 10px; font-weight: 650; color: var(--azul); }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+           font-size: 12px; font-weight: 650; background: #EEE9FF; color: var(--violeta); }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .badge.ok { background: var(--ok-bg); color: var(--ok); } .badge.mal { background: var(--mal-bg); color: var(--mal); }
+  .badge.alerta { background: var(--alerta-bg); color: var(--alerta); }
+  .status { display: flex; gap: 14px; align-items: flex-start; }
+  .status .ico { flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+                 font-size: 22px; font-weight: 800; color: #fff; background: var(--ok); }
+  .status.mal .ico { background: var(--mal); } .status.alerta .ico { background: var(--alerta); }
+  .status .t { color: var(--azul); font-weight: 750; font-size: 17px; margin: 2px 0 2px; }
+  .status .d { color: var(--texto); white-space: pre-wrap; margin: 0; }
+  .metric { background: #fff; border: 1px solid var(--borde); border-radius: 12px; padding: 10px 12px; }
+  .metric .l { color: var(--suave); font-size: 12px; } .metric .v { color: var(--azul); font-weight: 750; font-size: 18px; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 0; border: 1px solid var(--borde);
+        border-radius: 12px; overflow: hidden; background: #fff; }
+  .kv div { padding: 8px 12px; border-top: 1px solid var(--borde); }
+  .kv div:nth-child(-n+2) { border-top: 0; }
+  .kv .k { color: var(--suave); font-size: 13px; } .kv .v { color: var(--texto); font-weight: 600; text-align: right; }
+  table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; background: #fff;
+          border: 1px solid var(--borde); border-radius: 12px; overflow: hidden; }
+  th { text-align: left; color: var(--suave); font-weight: 600; background: var(--fondo); padding: 8px 10px; }
+  td { border-top: 1px solid var(--borde); padding: 8px 10px; }
+  .actions { display: flex; gap: 10px; margin-top: 4px; }
+  .actions button { flex: 1; }
+  button { font: inherit; font-weight: 700; border-radius: 12px; padding: 11px 18px; cursor: pointer;
+           border: 1.5px solid var(--borde); background: #fff; color: var(--azul); transition: transform .05s, box-shadow .15s; }
+  button:hover { box-shadow: 0 2px 8px rgba(6, 8, 63, .12); }
+  button:active { transform: translateY(1px); }
+  button.primary { background: linear-gradient(135deg, var(--violeta), var(--violeta-2)); color: #fff; border-color: transparent; }
+  button:disabled { opacity: .5; cursor: default; box-shadow: none; }
+  .estado { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--fondo); font-weight: 600; color: var(--azul); }
   svg { width: 100%; height: auto; display: block; }
-  .vacio { color: var(--suave); padding: 12px; }
+  .vacio { color: var(--suave); padding: 16px; }
 </style>
 </head>
 <body>
@@ -114,13 +142,27 @@
       const kids = () => (p.children?.explicitList || []).map(build);
       switch (kind) {
         case "Column": { const e = el("div", "col"); kids().forEach(k => e.appendChild(k)); return e; }
-        case "Row": { const e = el("div", "row"); kids().forEach(k => e.appendChild(k)); return e; }
+        case "Row": {
+          const ks = kids(), e = el("div", ks.length && ks.every(k => k.tagName === "BUTTON") ? "actions" : "row");
+          ks.forEach(k => e.appendChild(k)); return e;
+        }
+        case "Status": {
+          const e = el("div", "status " + (p.tone || "ok")), body = el("div");
+          e.appendChild(el("div", "ico", p.tone === "mal" ? "✕" : p.tone === "alerta" ? "!" : "✓"));
+          body.appendChild(el("p", "t", p.title || "")); if (p.detail) body.appendChild(el("p", "d", p.detail));
+          e.appendChild(body); return e;
+        }
         case "Card": { const e = el("div", "card"); e.appendChild(build(p.child)); return e; }
         case "Text": return el(p.usageHint && /^h[1-5]$/.test(p.usageHint) ? "p" : "p", p.usageHint || "body", lit(p.text));
         case "Divider": return el("hr");
         case "Badge": return el("span", "badge " + (p.tone || ""), p.text);
         case "Metric": { const e = el("div", "metric"); e.appendChild(el("div", "l", p.label)); e.appendChild(el("div", "v", p.value)); return e; }
         case "Table": {
+          if ((p.columns || []).length === 2 && !p.columns[1]) {
+            const kv = el("div", "kv");
+            (p.rows || []).forEach(r => { kv.appendChild(el("div", "k", r[0])); kv.appendChild(el("div", "v", r[1])); });
+            return kv;
+          }
           const t = el("table"), hr = el("tr");
           (p.columns || []).forEach(c => hr.appendChild(el("th", null, c)));
           t.appendChild(hr);
@@ -139,7 +181,11 @@
       return el("span");
     }
     root.innerHTML = "";
-    root.appendChild(begin ? build(begin.root) : el("div", "vacio", "Sin contenido."));
+    const shell = el("div", "shell"), brand = el("div", "brand"), body = el("div", "body");
+    brand.appendChild(el("span", "logo", "IOL")); brand.appendChild(el("span", null, "IOL Gateway"));
+    brand.appendChild(el("span", "sub", "tus reglas · tu decisión"));
+    body.appendChild(begin ? build(begin.root) : el("div", "vacio", "Sin contenido."));
+    shell.appendChild(brand); shell.appendChild(body); root.appendChild(shell);
     resize();
   }
 
@@ -154,9 +200,9 @@
       const res = await request("tools/call", { name: tool, arguments: params });
       if (res?.structuredContent?.a2ui) { show(res); return; }
       const msg = (res?.content || []).filter(c => c.type === "text").map(c => c.text).join(" ");
-      root.appendChild(el("div", "estado", msg || "Listo."));
+      (root.querySelector(".body") || root).appendChild(el("div", "estado", msg || "Listo."));
     } catch (e) {
-      root.appendChild(el("div", "estado", "No se pudo: " + (e?.message || e)));
+      (root.querySelector(".body") || root).appendChild(el("div", "estado", "No se pudo: " + (e?.message || e)));
       root.querySelectorAll("button").forEach(b => b.disabled = false);
     }
     resize();

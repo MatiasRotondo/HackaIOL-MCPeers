@@ -30,6 +30,9 @@ class Surface:
     def badge(self, value: str, tone: str = "neutral") -> str:
         return self.add("Badge", text=value, tone=tone)
 
+    def status(self, title: str, detail: str = "", tone: str = "ok") -> str:
+        return self.add("Status", title=title, detail=detail, tone=tone)
+
     def metric(self, label: str, value: Any) -> str:
         return self.add("Metric", label=label, value=str(value))
 
