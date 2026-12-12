@@ -89,13 +89,17 @@ class EventListener(threading.Thread):
     def _consume(self) -> None:
         headers = {"Accept": "text/event-stream", "Cache-Control": "no-cache", **self._headers}
         last_id = self._store.last_source_id()
+        
         if last_id:
             headers["Last-Event-ID"] = last_id
         timeout = httpx.Timeout(10.0, read=None)
+
         with httpx.Client(timeout=timeout) as client:
             with client.stream("GET", self._url, headers=headers) as response:
+                
                 response.raise_for_status()
                 log.info("connected to %s", self._url)
+
                 self._failures = 0
                 for event in parse_sse(response.iter_lines()):
                     if self._stop_event.is_set():
