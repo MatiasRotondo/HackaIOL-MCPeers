@@ -145,7 +145,7 @@ class TestA2A(unittest.TestCase):
         self.assertEqual(out["status"]["state"], "TASK_STATE_FAILED")
 
     def test_generar_vista_returns_the_view_artifact(self) -> None:
-        async def build(request: str, today: str, gateway: Any) -> dict[str, Any]:
+        async def build(request: str, today: str, gateway: Any, *_: Any) -> dict[str, Any]:
             return {"a2ui": [], "resumen": request}
 
         with mock.patch.object(a2a.views, "build", build):

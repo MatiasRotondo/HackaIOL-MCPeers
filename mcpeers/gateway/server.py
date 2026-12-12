@@ -418,6 +418,9 @@ class Gateway:
     async def decide_order(self, args: dict[str, Any]) -> types.CallToolResult:
         pid, answer = str(args.get("pedido", "")), str(args.get("decision", ""))
         p = requests.get(pid)
+        if p and p["estado"] == requests.EXPIRED:
+            return cards.receipt("El pedido venció", [f"Pasaron más de {requests.minutes()} minutos sin respuesta. "
+                                                      "Si todavía lo querés, pedilo de nuevo."], "mal", True)
         if not p or p["estado"] != "pendiente":
             return cards.receipt("No se pudo registrar", [f"No hay un pedido pendiente con id {pid}."], "mal", True)
         if not secrets.compare_digest(str(args.get("codigo", "")).encode(), p["codigo"].encode()):

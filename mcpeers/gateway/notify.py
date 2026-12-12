@@ -59,6 +59,7 @@ async def order(pid: str) -> None:
     who = f"La estrategia «{name}» quiere" if p.get("mandato") else "Pediste"
     lines = [f"⏳ {who} {side} {a.get('quantity') or ''} {a.get('asset')} por {_ars(p.get('monto_ars'))}.",
              f"Por qué pide tu OK: {p.get('motivo', '')}"]
+    lines.append(f"⏱️ Vence en {requests.minutes()} minutos.")
     if p.get("razones"):
         lines.append("Qué la disparó:\n" + "\n".join(f"• {r}" for r in p["razones"]))
     await _send("\n".join(lines), [("✅ Aprobar", f"o:{pid}:a:{p.get('codigo', '')[:20]}"),
