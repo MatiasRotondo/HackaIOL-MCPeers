@@ -1,32 +1,79 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  tmpfs:
+    - /tmp:size=64m
+
+x-logging: &logging
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION}
+    awslogs-group: ${LOG_GROUP}
+    awslogs-create-group: "false"
+    tag: "{{.Name}}"
+
+x-app-env: &app-env
+  GATEWAY_PUBLIC_HOST: ${DOMAIN}
+  GATEWAY_PUBLIC_URL: https://${DOMAIN}
+  GATEWAY_STATE: /data
+  IOL_TARGET: ${IOL_TARGET:-mock}
+  IOL_LIVE: ${IOL_LIVE:-0}
+
 services:
   gateway:
+    <<: *hardening
     image: ${IMAGE}
-    restart: unless-stopped
     env_file: .env
-    environment:
-      GATEWAY_PUBLIC_HOST: ${DOMAIN}
-      GATEWAY_STATE: /data
-      IOL_TARGET: mock
+    environment: *app-env
     volumes:
       - state:/data
     mem_limit: 900m
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8766), 2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  worker:
+    <<: *hardening
+    image: ${IMAGE}
+    profiles: [worker]
+    command: ["python", "-m", "mcpeers.worker"]
+    env_file: .env
+    environment:
+      <<: *app-env
+      WORKER_DB: /data/events.db
+    volumes:
+      - worker:/data
+    mem_limit: 384m
+    logging: *logging
+
   caddy:
-    image: caddy:2
-    restart: unless-stopped
+    <<: *hardening
+    image: ${CADDY_IMAGE}
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.${ACCESS:-token}", "--adapter", "caddyfile"]
+    cap_add: [NET_BIND_SERVICE]
     depends_on:
-      - gateway
+      gateway:
+        condition: service_healthy
     ports:
-      - "80:80"
       - "443:443"
     environment:
       DOMAIN: ${DOMAIN}
-      MCP_TOKEN: ${MCP_TOKEN}
+      MCP_TOKEN: ${MCP_TOKEN:-}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     mem_limit: 256m
+    logging: *logging
+
 volumes:
   state:
+  worker:
   caddy_data:
   caddy_config:
