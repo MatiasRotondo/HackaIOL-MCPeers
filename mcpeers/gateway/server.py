@@ -569,6 +569,25 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
     return server
 
 
+def keep_extensions() -> None:
+    from mcp_types import methods
+
+    original = methods.serialize_server_result
+
+    def serialize(method: str, version: str, result: dict[str, Any]) -> dict[str, Any]:
+        out = original(method, version, result)
+        extensions = (result.get("capabilities") or {}).get("extensions") if method == "initialize" else None
+        if extensions:
+            out["capabilities"] = {**out.get("capabilities", {}), "extensions": extensions,
+                                   "experimental": {**(out["capabilities"].get("experimental") or {}), **extensions}}
+        return out
+
+    methods.serialize_server_result = serialize
+
+
+keep_extensions()
+
+
 def security(public_host: str | None) -> Any:
     from mcp.server.transport_security import TransportSecuritySettings
 
