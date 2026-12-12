@@ -1,62 +1,93 @@
 # Deploy en AWS
 
-El Gateway queda publicado en **https://mcpeers.summifai.net** para conectarlo a Claude Desktop.
+El Gateway queda publicado en **https://mcpeers.summifai.net** para conectarlo a Claude Desktop. Vive en la cuenta `iam-projects` (us-east-1), aislado: VPC, red, permisos, repositorios y logs propios, todo con el tag `project=mcpeers`. Lo único que se agrega a algo existente son dos registros (`A` y `CAA`) en la zona `summifai.net`.
 
-## Cómo está armado
+## Arquitectura
 
 ```mermaid
 flowchart LR
-    C["Claude Desktop"] -- "HTTPS" --> CA
-    subgraph EC2["EC2 t4g.small · VPC propia · sin SSH"]
-        CA["Caddy<br/>Let's Encrypt · ruta secreta"] --> G["IOL Gateway<br/>(mock en proceso)"]
-        V[("estado en /data")]
+    C["Claude Desktop"] -- "HTTPS 443" --> CA
+    subgraph VPC["VPC propia · entrada solo 443 · salida solo 443 · sin SSH"]
+        subgraph EC2["EC2 t4g.small ARM · disco cifrado · IMDSv2"]
+            CA["Caddy<br/>TLS Let's Encrypt · rate limit<br/>headers de seguridad"] --> G["IOL Gateway"]
+            W["Worker (opcional)<br/>sin puertos"]
+            V[("/data<br/>estado y tokens")]
+        end
     end
     G --- V
-    EC2 -. "imagen" .- ECR["ECR mcpeers-gateway"]
-    EC2 -. "secretos" .- SSM["SSM /mcpeers/*"]
-    DNS["mcpeers.summifai.net"] --> EC2
+    G -- "HTTPS + OAuth" --> IOL["IOL (cuenta de prueba)"]
+    EC2 -. "imágenes escaneadas" .- ECR["ECR mcpeers-app / mcpeers-caddy"]
+    EC2 -. "secretos cifrados" .- SSM["SSM /mcpeers/*"]
+    EC2 -. "logs 7 días" .- CW["CloudWatch /mcpeers/app"]
 ```
 
-| Recurso | Para qué | USD/hora |
-|---|---|---|
-| EC2 t4g.small (ARM, 2 GiB) | Corre Caddy y el Gateway con Docker Compose | 0,0168 |
-| IP elástica | IP fija para el DNS | 0,0050 |
-| Disco gp3 de 16 GB | Sistema y estado | ~0,0018 |
-| VPC, subred, security group, rol IAM | Red y permisos propios, aislados de otros proyectos | 0 |
-| ECR, registro DNS, parámetros SSM, bucket del estado | Imagen, dominio, secretos y estado de Terraform | centavos |
+## Seguridad
 
-**Total: unos USD 0,57 por día.** Todo lleva el tag `project=mcpeers` y vive en la cuenta `iam-projects` (us-east-1), sin usar ni modificar recursos de otros proyectos. La única excepción es el registro `mcpeers` dentro de la zona `summifai.net`.
+| Capa | Qué hay |
+|---|---|
+| **Red** | Entrada: solo 443. Salida: solo 443. Sin SSH: se entra con `make shell` (SSM Session Manager). El security group por defecto de la VPC queda sin reglas. Flow logs de lo rechazado |
+| **TLS** | Let's Encrypt por TLS-ALPN (el puerto 80 queda cerrado), HSTS y registro CAA que solo autoriza a Let's Encrypt |
+| **Borde** | Caddy: 300 pedidos por minuto por IP, cuerpo de hasta 2 MB, headers de seguridad y logs **sin URIs ni credenciales** |
+| **Acceso al MCP** | Modo `token` (por defecto): el MCP solo responde en `/<token>/mcp`. Modo `oauth`: Caddy pasa todo y el Gateway exige OAuth |
+| **Contenedores** | Sin root (uid 10001), sistema de archivos de solo lectura, sin capabilities, `no-new-privileges`, límites de memoria y procesos |
+| **Instancia** | IMDSv2 con hop limit 1: los contenedores **no** pueden leer las credenciales del rol. Parches de seguridad al arrancar. Recuperación automática si falla el hardware |
+| **Permisos** | El rol solo puede bajar sus dos imágenes, leer `/mcpeers/*` y escribir en su grupo de logs |
+| **Secretos** | SSM Parameter Store cifrado; nunca en el repo, en la imagen ni en el estado de Terraform. `make secreto` los pide por teclado |
+| **Imágenes** | Build en dos etapas y escaneo de vulnerabilidades en cada push a ECR |
+| **Estado de Terraform** | Bucket privado, cifrado, versionado y que solo acepta TLS |
 
-## Requisitos
+## Costos
 
-- AWS CLI con el perfil `iam-projects`, Terraform 1.10 o más y Docker con buildx.
-- `ANTHROPIC_API_KEY` en el `.env` de la raíz del repo.
+| Recurso | USD/hora |
+|---|---|
+| EC2 t4g.small | 0,0168 |
+| IP elástica | 0,0050 |
+| Disco gp3 16 GB | ~0,0018 |
+| Alarma, logs, ECR, DNS, SSM, S3 | centavos por día |
 
-## Pasos (la primera vez)
+**Total: unos USD 0,57 por día.** Con `alert_email` en Terraform se crea un presupuesto de USD 20 con aviso por mail.
+
+## Primera vez
+
+Requisitos: AWS CLI con el perfil `iam-projects`, Terraform 1.10 o más, Docker con buildx y `ANTHROPIC_API_KEY` en el `.env` de la raíz.
 
 ```bash
 cd infra
-make bootstrap   # bucket del estado de Terraform
+make bootstrap    # bucket del estado
 make init
-make secrets     # ANTHROPIC_API_KEY y un MCP_TOKEN aleatorio en SSM
-make plan        # revisar qué se va a crear
-make apply       # crea VPC, EC2, IP, ECR, DNS (unos 3 minutos)
-make deploy      # build arm64, push a ECR y arranque de los contenedores
-make url         # la URL para Claude Desktop
+make secrets      # ANTHROPIC_API_KEY, MCP_TOKEN y GATEWAY_SECRET_KEY en SSM
+make plan         # revisar
+make apply        # crea la infra (~3 min)
+make deploy       # build arm64, push a ECR y arranque
+make url          # URL para Claude Desktop
 ```
 
-Los certificados de Let's Encrypt salen solos la primera vez que entra un pedido; puede tardar un minuto.
+## Configuración
+
+Cada valor es un parámetro en `/mcpeers/*` que llega como variable de entorno al Gateway y al worker. Después de cambiar algo, `make deploy`.
+
+```bash
+make config KEY=IOL_TARGET VALUE=real          # mock | sandbox | real
+make config KEY=IOL_MCP_URL VALUE=https://...
+make secreto KEY=IOL_PASSWORD                  # lo pide por teclado
+make config KEY=ACCESS VALUE=oauth             # cuando el Gateway exija OAuth
+make config KEY=WORKER_EVENTS_URL VALUE=https://...   # activa el worker
+```
+
+**Variables que reciben siempre los contenedores:** `GATEWAY_PUBLIC_URL=https://mcpeers.summifai.net`, `GATEWAY_PUBLIC_HOST`, `GATEWAY_STATE=/data` y `GATEWAY_SECRET_KEY` (para cifrar los tokens guardados). El código solo puede escribir en `/data` y `/tmp`.
 
 ## Conectar Claude Desktop
 
-**Settings → Connectors → Add custom connector**, con la URL que imprime `make url`: `https://mcpeers.summifai.net/<token>/mcp`.
+**Settings → Connectors → Add custom connector** con la URL de `make url`:
+- modo `token`: `https://mcpeers.summifai.net/<token>/mcp`;
+- modo `oauth`: `https://mcpeers.summifai.net/mcp`. Claude Desktop pide el login.
 
-El token hace de clave: sin él, Caddy responde 404. No lo compartas.
-
-## Después de cada cambio de código
+## Día a día
 
 ```bash
-cd infra && make deploy && make logs
+make deploy && make logs   # después de cada cambio
+make shell                 # terminal en la instancia
+make rotar-token           # si se filtró la URL
 ```
 
 ## Apagar
