@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 import sys
@@ -9,6 +10,8 @@ import anyio
 import httpx
 
 from mcpeers.gateway import mandates, requests, state
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 API = "https://api.telegram.org/bot{token}/{method}"
 OFFSET = "telegram_offset.json"
