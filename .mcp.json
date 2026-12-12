@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "iol-mock": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--quiet", "python", "-m", "mcpeers.mock.server", "--stdio"]
+    },
+    "iol": {
+      "type": "http",
+      "url": "https://mcp.invertironline.com"
+    }
+  }
+}
