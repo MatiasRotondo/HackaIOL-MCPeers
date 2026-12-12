@@ -215,6 +215,7 @@ Si la conexión se corta, el worker reconecta solo con espera exponencial (hasta
 | `make probar-gateway [URL=…]` | Verifica las reglas del Gateway |
 | `make reloj [HORA=…]` | Fija el reloj del demo (sin `HORA`, vuelve a la hora real) |
 | `make reglas` | Muestra los parámetros y las reglas |
+| `make horario RESPETAR=si\|no` | Respeta o ignora el horario de mercado en las reglas |
 | `make audit` | Verifica el audit log y muestra las últimas decisiones |
 | `make pendientes` | Lista los pedidos que esperan aprobación |
 | `make worker` | Levanta el worker de eventos (`WORKER_EVENTS_URL` en `.env`) |
@@ -242,7 +243,7 @@ Si la conexión se corta, el worker reconecta solo con espera exponencial (hasta
 | `make probar` falla con `URL=…` | Revisá que `make mock` siga corriendo en otra terminal |
 | `TargetError: … no está en IOL_SANDBOX_HOSTS` | Agregá el host del simulador a `IOL_SANDBOX_HOSTS` en `.env` |
 | `OperationBlocked` en el simulador | El host no está anotado como sandbox y se trata como real: revisá `IOL_SANDBOX_HOSTS` |
-| Una orden queda bloqueada por `horario` | Fijá el reloj del demo: `make reloj HORA=2026-12-14T11:05:00` |
+| Una orden queda bloqueada por `horario` | Fijá el reloj del demo (`make reloj HORA=2026-12-14T11:05:00`) o desactivá la regla: `make horario RESPETAR=no` (en un deploy, `GATEWAY_RESPETAR_HORARIO=0`) |
 | Claude Desktop no conecta al Gateway | Revisá que `make gateway` tenga `PUBLICO=` con el dominio del túnel y que la URL termine en `/mcp` |
 | El login de IOL vuelve con error o "venció" | El login tiene 10 minutos: volvé a tocar **Conectar** en Claude Desktop |
 | Las órdenes dicen `[cuenta_real] … IOL_LIVE=1` | Falta `IOL_LIVE=1` en el `.env` (o en el deploy) |
