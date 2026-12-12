@@ -17,15 +17,16 @@ from mcpeers.gateway.approval import Asker, Unavailable
 from mcpeers.gateway.upstream import Upstream
 
 HIDDEN = {"accept_ddjj", "update_access_mode"}
+UNLISTED = {"place_order"}
 IOL_UI = "ui://iol/"
 
 INSTRUCTIONS = """\
 Sos el asistente de inversiones de una persona con cuenta en InvertirOnline (IOL). Hablás en español rioplatense.
 Todo pasa por el IOL Gateway, que aplica las reglas de la persona (policies en Cedar) antes de que algo llegue a IOL.
 - Para anticipar si una orden pasa, usá simular_orden. Para ver las reglas, consultar_reglas.
-- Para operar en IOL: primero validate_order (te da un validation_id) y después place_order con ese validation_id y
-  los mismos datos. En rationale poné el motivo de la persona con sus palabras, o "unspecified".
-- Si una orden necesita aprobación, el Gateway se la pide a la persona directamente: vos no podés aprobarla.
+- Para comprar o vender, usá preparar_orden: no ejecuta nada, le muestra a la persona una tarjeta con la orden y
+  ella la confirma o la rechaza con su botón (o por Telegram). Vos no operás ni aprobás: solo la preparás.
+  En rationale poné el motivo de la persona con sus palabras, o "unspecified".
 - Si algo queda BLOQUEADO, explicá la regla en una línea que empiece con 🛑 y no intentes esquivarla.
 - Cuando una orden se ejecuta, contalo en una línea que empiece con ✅.
 - Nunca sugieras operar desde la web o la app de IOL: ahí la plata es real. Toda operación pasa por este Gateway.
@@ -68,6 +69,11 @@ _ORDER = {"type": "object", "properties": {
 OWN_TOOLS = [
     types.Tool(name="consultar_reglas", input_schema=_EMPTY,
                description="Las reglas de la persona (en castellano y en Cedar), sus parámetros y lo operado hoy."),
+    types.Tool(name="preparar_orden", meta=ui.META,
+               input_schema={**_ORDER, "properties": {**_ORDER["properties"], "rationale": {"type": "string"}}},
+               description="Prepara una orden de compra o venta y se la muestra a la persona en una tarjeta para que "
+                           "ELLA la confirme o la rechace con su botón (también le llega por Telegram). No ejecuta "
+                           "nada por sí sola: si las reglas la bloquean, lo dice con el motivo." + UI_TOOL_NOTE),
     types.Tool(name="simular_orden", input_schema=_ORDER,
                description="Dice si una orden pasaría, pediría aprobación o quedaría bloqueada, y por qué. No ejecuta nada."),
     types.Tool(name="revisar_pendientes", input_schema=_EMPTY, meta=ui.META,
@@ -226,18 +232,35 @@ class Gateway:
             ctx = await context.build(self.upstream, tool, args, who, extra)
         except Exception as exc:
             return policy.Decision("deny", detail=f"No pude calcular el contexto de la regla: {exc}"), {}
-        decision = policy.evaluate(who, tool, ctx)
-        if self.upstream.kind == "real" and policy.action_of(tool) in ("order", "operate"):
-            if os.environ.get("IOL_LIVE") != "1":
-                decision = policy.Decision("deny", detail="[cuenta_real] Operar contra IOL está desactivado en este "
-                                                          "Gateway: hace falta IOL_LIVE=1.")
-            elif decision.action == "allow" and not ctx.get("aprobada") and not ctx.get("mandato_autonomo"):
-                decision = policy.Decision("ask", detail="[cuenta_real] Con una cuenta de IOL, toda operación "
-                                                         "necesita tu aprobación.")
+        decision = self.guard(tool, policy.evaluate(who, tool, ctx), ctx)
         audit.record("decision", principal=who, tool=tool, args=args, decision=decision.action,
                      reglas=[r.id for r in decision.rules], motivo=decision.reason, monto_ars=ctx.get("monto_ars"),
                      mandato=(mandate or {}).get("mandato_id"))
         return decision, ctx
+
+    def guard(self, tool: str, decision: policy.Decision, ctx: dict[str, Any]) -> policy.Decision:
+        if self.upstream.kind != "real" or policy.action_of(tool) not in ("order", "operate"):
+            return decision
+        if os.environ.get("IOL_LIVE") != "1":
+            return policy.Decision("deny", detail="[cuenta_real] Operar contra IOL está desactivado en este Gateway: "
+                                                  "hace falta IOL_LIVE=1.")
+        if decision.action == "allow" and not ctx.get("aprobada") and not ctx.get("mandato_autonomo"):
+            return policy.Decision("ask", detail="[cuenta_real] Con una cuenta de IOL, toda operación necesita tu "
+                                                 "aprobación.")
+        return decision
+
+    async def prepare(self, args: dict[str, Any], who: str) -> types.CallToolResult:
+        order = {"market": "BCBA", "type": "market", "settlement_term": "t1", "rationale": "unspecified",
+                 **{k: v for k, v in args.items() if v is not None}}
+        if order.get("limit_price") and not args.get("type"):
+            order["type"] = "limit"
+        decision, ctx = await self.decide("place_order", order, who)
+        if decision.action == "deny":
+            return cards.receipt("Orden bloqueada por tus reglas", [decision.reason], "mal", True)
+        reason = decision.reason if decision.action == "ask" else "Confirmá la orden: el asistente no opera por vos."
+        pid = requests.create("place_order", order, who, reason, monto_ars=ctx.get("monto_ars"))
+        await notify.order(pid)
+        return cards.pending({}, {pid: requests.get(pid)}, [])
 
     async def execute(self, tool: str, args: dict[str, Any], who: str, ctx: dict[str, Any],
                       mandate_id: str | None = None) -> types.CallToolResult:
@@ -388,9 +411,11 @@ class Gateway:
             today = audit.orders_today(state.now().date())
             return as_json({**policy.summary(), "operado_hoy_ars": sum(float(e.get("monto_ars") or 0) for e in today),
                             "pendientes": len(requests.pending()), "reloj": state.now().isoformat(timespec="minutes")})
+        if name == "preparar_orden":
+            return await self.prepare(args, who)
         if name == "simular_orden":
             ctx = await context.build(self.upstream, "place_order", args, who)
-            d = policy.evaluate(who, "place_order", ctx)
+            d = self.guard("place_order", policy.evaluate(who, "place_order", ctx), ctx)
             return as_json({"decision": d.action, "motivo": d.reason, "monto_ars": ctx.get("monto_ars")})
         if name == "revisar_pendientes":
             notices = [f"{n['mandato_id']}: " + "; ".join(n["razones"]) for n in mandates.take_notices()]
@@ -440,7 +465,7 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
 
     async def on_list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
         try:
-            tools = [mark_ui(t) for t in await gw.upstream.tools() if t.name not in HIDDEN]
+            tools = [mark_ui(t) for t in await gw.upstream.tools() if t.name not in HIDDEN | UNLISTED]
         except iol_link.NotLinked:
             tools = []
         extra = AGENT_TOOLS if principal(ctx, params, gw.upstream.is_live) == AGENT else []
