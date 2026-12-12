@@ -32,11 +32,11 @@ Guía para probar el deploy (`https://mcpeers.summifai.net/mcp`) con la **cuenta
 | *"Comprá 1.000 GGAL"* | 🛑 Bloqueada por el tope por orden, con el motivo |
 | *"Aceptá la declaración jurada"* | 🛑 Bloqueada siempre |
 
-## 3. Una orden suelta (con tu aprobación)
+## 3. Una orden suelta (la confirmás vos)
 
 1. *"Comprá 1 GGAL"*.
-2. Claude valida y la manda. El Gateway te pide aprobación (formulario en Claude Desktop): toda operación con la cuenta real lo pide.
-3. Aprobá. ✅ Tiene que volver como **ejecutada**, con número de orden.
+2. Claude no opera por vos: usa `preparar_orden` y te aparece una **tarjeta** con la orden (y el mismo pedido por Telegram).
+3. Apretá **Aprobar**. ✅ La tarjeta cambia a "Orden ejecutada", con número de orden.
 4. *"¿Cómo está esa orden?"* → el estado real en IOL.
 
 ## 4. Estrategia manual (aprobación por Telegram)

@@ -49,7 +49,7 @@ def _signature_block(s: Surface, fid: str, f: dict[str, Any]) -> str:
 def _order_block(s: Surface, pid: str, p: dict[str, Any]) -> str:
     a = p["args"]
     side = "Comprar" if a.get("side") == "buy" else "Vender"
-    who = "Estrategia " + p["mandato"] if p.get("mandato") else p["principal"]
+    who = "Estrategia " + p["mandato"] if p.get("mandato") else "Vos, desde el chat"
     rows = [["Activo", a.get("asset") or a.get("symbol")], ["Cantidad", a.get("quantity") or "—"],
             ["Monto estimado", _ars(p.get("monto_ars"))], ["Pide", who]]
     reasons = p.get("razones") or []
