@@ -226,3 +226,112 @@ y corré `TARGET=sandbox make conexion`. Solo lee: muestra cotización, saldo y 
 | El login de IOL vuelve con error o "venció" | El login tiene 10 minutos: volvé a tocar **Conectar** en Claude Desktop |
 | Las órdenes dicen `[cuenta_real] … IOL_LIVE=1` | Falta `IOL_LIVE=1` en el `.env` (o en el deploy) |
 | Claude no ve las tools de IOL | Elegiste *Solo lectura* en el login de IOL, o no está conectado: desconectá y volvé a conectar el conector |
+
+## Varias personas en un mismo Gateway
+
+Cada persona tiene su **usuario** (`username`): al conectar el conector en Claude Desktop, el Gateway le pide que elija uno (de 3 a 32 caracteres: minúsculas, números, guion y guion bajo) y después la manda al login de IOL. Su conexión con IOL queda separada de la de las demás, y sus estrategias, mandatos, aprobaciones y audit llevan su usuario: cada persona solo ve y opera lo suyo.
+
+```bash
+make usuarios                        # lista los usuarios y si tienen IOL conectado
+make desconectar USUARIO=ana         # libera un usuario para que vuelva a conectarse
+```
+
+Un usuario ya conectado no se puede volver a tomar: si alguien necesita reconectarse con el mismo nombre, hay que desconectarlo primero. El agente sirve a todos los usuarios y lee los datos de cada mandato con la cuenta de su dueño.
+
+## Avisos con gráficos (Telegram y Claude Desktop)
+
+Cuando una estrategia se cumple, el aviso (o la aprobación de la orden) llega a Telegram como **imagen**: línea de precio de las últimas 26 semanas, con la media móvil de la estrategia, tu precio de compra y el precio de hoy, y arriba el precio, la variación semanal y la ganancia desde tu compra. El texto va como pie de la imagen y los botones Aprobar y Rechazar quedan debajo. Los números los calcula el MCP de inversiones; el Gateway solo los dibuja. La imagen usa la paleta y la tipografía de IOL (Barlow, con licencia SIL OFL incluida en [`mcpeers/gateway/web/fonts/`](../mcpeers/gateway/web/fonts/)) y su logo.
+
+El mismo aviso se ve en **Claude Desktop** al pedir `revisar_pendientes`: una tarjeta por estrategia, con las razones, tres números (precio, variación semanal y ganancia) y el gráfico de línea con sus referencias. Las aprobaciones de órdenes pendientes también llevan el gráfico. El aviso se muestra una sola vez.
+
+Para verlo sin esperar al mercado: `uv run python -m pytest tests/test_graficos.py` verifica el dibujo, el envío (con Telegram simulado) y la tarjeta. Con `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en el `.env` (`make telegram` los vincula), una estrategia que se cumple manda la imagen al chat. Sin datos suficientes, o si falla el dibujo, el aviso llega igual, como texto.
+
+## Las reglas
+
+Viven en [`mcpeers/gateway/reglas.cedar`](../mcpeers/gateway/reglas.cedar). Cada una tiene un `@id` y un `@reason`, que es lo que te explica el asistente. Si algo falla al evaluarlas, la respuesta es *deny*.
+
+| Regla | Qué hace | Resultado |
+|---|---|---|
+| `lecturas` | Consultas: saldo, cartera, cotizaciones, validaciones | ✅ allow |
+| `activos_permitidos` | Solo se operan los activos que permitiste | 🛑 deny |
+| `tope_por_orden` / `tope_diario` | Hasta $500.000 por orden y $1.000.000 por día `[ILUSTRATIVO]` | 🛑 deny |
+| `horario` | Solo de lunes a viernes de 11 a 17. Se puede desactivar con el parámetro `respetar_horario` (en el deploy del demo se desactiva con `GATEWAY_RESPETAR_HORARIO=0`, porque hoy es sábado) | 🛑 deny |
+| `cooldown` | 10 minutos entre órdenes de la misma estrategia (o tuyas): frena los loops de un agente | 🛑 deny |
+| `aprobacion_humana` | Órdenes de más de $100.000; con la cuenta de IOL, todas. No aplica a estrategias autónomas dentro de su mandato | ✋ ask |
+| `mandato_*` | Las órdenes del agente tienen que entrar en el mandato que firmaste: firmado y vigente, activos, topes por orden y por día, solo límite | 🛑 deny |
+| `estrategia_no_autonoma` | Cada orden de una estrategia manual espera tu OK (por Telegram o en la tarjeta) | ✋ ask |
+| `cuenta_real` (fija, en código) | Con una cuenta de IOL, toda operación espera tu OK, salvo las de una estrategia autónoma dentro de su mandato | ✋ ask |
+| `aprobar_otras_operaciones` | Cancelar órdenes, cauciones, FCI y stop loss | ✋ ask |
+| `ddjj` | `accept_ddjj`: nunca | 🛑 deny |
+
+Un pedido de aprobación que nadie responde **vence a los 10 minutos** (`GATEWAY_PEDIDO_VENCE_SEGUNDOS`).
+
+## PoC de arbitraje de dólar implícito (MEP) y valor relativo
+
+Vive en [`mcpeers/arbitrage/`](../mcpeers/arbitrage/) y opera sobre la API REST de IOL (`IOLApi`) en dos capas priorizadas:
+
+- **Capa 1 — Arbitraje puro MEP (prioridad 1):**
+  - `cycle_4leg` / `cycle_4leg_usd` (4 patas, cash-neutral arrancando desde ARS o desde USD, con barrido de USD residual). Requiere fungibilidad entre especies (`X` ↔ `XD`).
+  - `inventory_2leg` (2 patas, sin fungibilidad): usa tenencias existentes en ARS/USD para capturar el descalce con la mitad de comisiones.
+- **Capa 2 — Valor relativo en ARS (prioridad 2, activa por defecto):**
+  - `relval_ars`: mide el desvío del dólar implícito de cada activo contra la mediana del panel. Entra en ARS en el activo más barato cuando supera `--relval-entry-bps` (descontando comisiones ida y vuelta) y cierra por reversión a la mediana, take-profit (`--relval-tp-bps`) o stop-loss (`--relval-sl-bps`). Funciona **100% en ARS**, sin fungibilidad ni saldo en USD.
+
+Por defecto corre en **dry-run** (solo simula y muestra las patas). Para ejecutar contra un target permitido (`mock`, `mock-http` o `sandbox`) se pasa `--execute`; contra la cuenta real el guard lo bloquea igual.
+
+**1. Diagnosticar el simulador apenas den acceso (solo lectura)**
+
+```bash
+make arbitraje-probe TARGET=sandbox
+```
+
+Muestra en segundos los saldos/tenencias iniciales, las comisiones reales por pata (y break-even de 2 y 4 patas), si `/depth` responde o cae a `/quote`, si `T0 ≠ T1` y los desvíos actuales de dólar implícito.
+
+**2. Verificar punta a punta contra el mock in-process**
+
+```bash
+make arbitraje-demo
+```
+
+**3. Correr contra el simulador o `make mock`**
+
+```bash
+make arbitraje TARGET=mock-http ARGS="--once"
+make arbitraje TARGET=sandbox ARGS="--mode auto --min-spread-bps 20 --max-notional 250000"
+make arbitraje TARGET=sandbox ARGS="--execute --interval 1.0"
+```
+
+Tests unitarios y end-to-end (12 tests):
+
+```bash
+uv run python -m unittest discover -s tests -v
+```
+
+## Bot de trading del simulador y dashboard
+
+Aparte del Gateway, [`trading/`](../trading/) tiene el bot que operó en la competencia del simulador. Usa la API REST (`IOLApi`), y sus datos y logs quedan en `state/trading/`, fuera de git.
+
+- **Estrategia** ([`trading/aggressive.py`](../trading/aggressive.py)): cada activo tiene un precio habitual, que es un promedio exponencial de los últimos minutos con vida media de 15 min. Cuando el precio de venta cae 0,7 % por debajo, el bot compra en lotes de 1 M ARS o 800 USD, con hasta 10 posiciones en pesos y 6 en dólares. Enseguida deja una venta pasiva 1,35 % arriba, que cubre el 1 % de comisiones de ida y vuelta. A las 16:56 vende las posiciones en dólares y a las 16:58 cancela las órdenes pendientes.
+- **Habilitación:** opera solo con `IOL_LIVE=1` y `TRADING_AUTONOMOUS=1` en `.env` (decisión 24). Sin esas dos variables, `Broker.order` falla.
+- **Simulación:** con `TRADING_DRY_RUN=1` corre igual, pero no manda ni cancela órdenes: solo registra lo que haría. Es el modo por defecto en el deploy. `TRADING_CYCLE_S` cambia cada cuántos segundos lee precios (por defecto, 6).
+
+```bash
+.venv/bin/python -u -m trading.aggressive >> state/trading/aggressive.stdout 2>&1
+```
+
+**Dashboard (Grafana en Docker).** El exportador vuelca los ticks, las operaciones de la API y los eventos del bot a una SQLite. Cada 3 s publica una copia de esa base en `state/trading/dash/`, y Grafana la lee con el plugin `frser-sqlite-datasource`.
+
+```bash
+.venv/bin/python -u -m trading.dashboard.exporter &
+cd trading/dashboard && docker compose up -d
+```
+
+Se abre en <http://localhost:3000>, sin login. Muestra:
+
+- lo ganado en ventas (realizado);
+- qué está haciendo el bot;
+- las posiciones abiertas con su resultado por realizar;
+- un radar con la distancia de cada precio a su precio habitual.
+
+**En AWS**, el bot, el exportador y Grafana se deployan con el resto del sistema, con el perfil `trading` de `deploy/docker-compose.yml` (ver [`docs/deploy.md`](deploy.md#bot-de-trading-y-dashboard-opcional)). El dashboard del deploy está en <https://mcpeers.summifai.net/dashboard/>, en solo lectura, y ahí el bot corre en simulación.
+
+El JSON del dashboard se regenera con `.venv/bin/python -m trading.dashboard.build_dashboard`. Para comprobar que anda, `curl -s localhost:3000/api/datasources/uid/trading/health` tiene que responder `"status":"OK"`.
