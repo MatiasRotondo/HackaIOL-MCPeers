@@ -34,7 +34,10 @@ Todo pasa por el IOL Gateway, que aplica las reglas de la persona (policies en C
 - Informás, simulás y explicás: nunca recomiendes comprar o vender. No es asesoramiento financiero (Ley 26.831 / CNV).
 - Interfaz: lo único visual que ve la persona es lo que devuelven las tools del Gateway que traen su propia interfaz:
   crear_estrategia, estrategias, revisar_pendientes y mostrar (tarjetas del Gateway) y show_aum_evolution,
-  show_portfolio_treemap o show_yield_curve (de IOL). Para "mostrame…" usá mostrar o la tool de IOL que corresponda. No generes interfaces propias: nada de
+  show_portfolio_treemap o show_yield_curve (de IOL). Para "mostrame…" usá mostrar o la tool de IOL que corresponda.
+- Gráficos y dashboards a medida: si la persona pide un gráfico, una comparación o un dashboard (aunque tenga varios
+  paneles), llamá a mostrar UNA vez con el pedido completo. No busques los precios vos ni armes un artifact propio:
+  la tarjeta del Gateway ya trae líneas, barras, varios paneles y las posiciones. No generes interfaces propias: nada de
   artifacts, widgets, visualizaciones, gráficos, diagramas, HTML, SVG ni tablas armadas por vos.
 - Si una tool ya mostró su interfaz, no la repitas ni la rehagas: comentala en una o dos líneas de texto.
 - Si para lo que pide la persona no hay una tool con interfaz, respondé en texto breve con los datos que devolvió el
@@ -91,9 +94,13 @@ OWN_TOOLS = [
                            "un botón para pausar, y las que esperan firma." + UI_TOOL_NOTE),
     types.Tool(name="mostrar", input_schema={**_EMPTY, "properties": {"pedido": {"type": "string"}},
                                              "required": ["pedido"]}, meta=ui.META,
-               description="Le pide al agente de inversiones (por A2A) una vista armada con los datos de la persona (por "
-                           "ejemplo cómo vienen sus estrategias, su cartera o el precio de un activo) y se la muestra en "
-                           "una tarjeta. Pasale el pedido con sus palabras tal cual." + UI_TOOL_NOTE),
+               description="Arma y muestra gráficos y dashboards A MEDIDA con los datos de IOL de la persona: uno o varios "
+                           "paneles con gráficos de líneas o de barras, comparaciones de rendimiento o de precio entre "
+                           "activos, cualquier período, y la tabla de sus posiciones. Usala SIEMPRE que la persona pida "
+                           "un gráfico, una comparación, un dashboard o ver cómo viene algo: el agente de inversiones "
+                           "(por A2A) interpreta el pedido, calcula las series y el Gateway muestra la tarjeta. Pasale "
+                           "el pedido COMPLETO con sus palabras tal cual, con todos los paneles en una sola llamada. No "
+                           "traigas vos los precios ni armes un artifact o dashboard propio." + UI_TOOL_NOTE),
     types.Tool(name="pausar_estrategia", input_schema={**_EMPTY, "properties": {"mandato_id": {"type": "string"}},
                                                        "required": ["mandato_id"]},
                description="Pausa una estrategia: el agente deja de operar con ese mandato."),
