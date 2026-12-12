@@ -19,6 +19,17 @@ def key(tool: str, args: dict[str, Any]) -> str:
     return f"{tool}:{json.dumps(args, sort_keys=True)}"
 
 
+def normalize(data: dict[str, Any]) -> dict[str, Any]:
+    out = {}
+    for raw_key, value in (data or {}).items():
+        tool, _, raw_args = str(raw_key).partition(":")
+        try:
+            out[key(tool, json.loads(raw_args))] = value
+        except ValueError:
+            out[raw_key] = value
+    return out
+
+
 def _quote(symbol: str, market: str) -> tuple[str, dict[str, Any]]:
     return "get_asset_quote", {"symbol": symbol, "market": market, "term": "t1"}
 
