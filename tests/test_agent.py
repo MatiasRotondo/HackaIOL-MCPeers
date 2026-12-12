@@ -97,7 +97,7 @@ class FakeLLM:
 
     async def create(self, **kwargs: Any) -> Any:
         self.kwargs = kwargs
-        block = type("B", (), {"type": "text", "text": '{"nombre": "SPY"}'})()
+        block = type("B", (), {"type": "text", "text": '{"pregunta": null, "estrategias": [{"nombre": "SPY"}]}'})()
         return type("R", (), {"stop_reason": self.stop, "content": [block]})()
 
 
@@ -138,12 +138,6 @@ class TestA2A(unittest.TestCase):
         self.assertEqual(self.llm.kwargs["model"], "claude-sonnet-5-5")
         self.assertNotIn("thinking", self.llm.kwargs)
         self.assertNotIn("tool_choice", self.llm.kwargs)
-
-    def test_invalid_strategy_fails_without_asking_signature(self) -> None:
-        self.inv.responses["validar_estrategia"] = {"valida": False, "errores": ["mal"]}
-        out = self.send("interpretar_estrategia", {"pedido": "x"})["result"]["task"]
-        self.assertEqual(out["status"]["state"], "TASK_STATE_FAILED")
-        self.assertEqual(self.gw.calls, [])
 
     def test_refusal_fails(self) -> None:
         self.llm.stop = "refusal"

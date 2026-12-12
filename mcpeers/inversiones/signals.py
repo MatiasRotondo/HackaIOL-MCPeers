@@ -6,6 +6,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from mcpeers.inversiones import strategy as st
+
 
 @dataclass
 class Result:
@@ -174,7 +176,8 @@ def order_for(strategy: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
 
 
 def evaluate(strategy: dict[str, Any], data: dict[str, Any], today: dt.date) -> Result:
-    if strategy["dia_semana"] is not None and today.weekday() != strategy["dia_semana"]:
+    days = st.days_of(strategy)
+    if days and today.weekday() not in days:
         return Result(False, note="hoy no es el día de la estrategia")
     reasons, missing = [], []
     for c in strategy["condiciones"]:

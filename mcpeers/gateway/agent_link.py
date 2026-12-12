@@ -39,6 +39,10 @@ def completed(task: dict[str, Any]) -> bool:
     return (task.get("status") or {}).get("state") == "TASK_STATE_COMPLETED"
 
 
+def needs_input(task: dict[str, Any]) -> bool:
+    return (task.get("status") or {}).get("state") == "TASK_STATE_INPUT_REQUIRED"
+
+
 def artifact(task: dict[str, Any], name: str) -> Any:
     for a in task.get("artifacts") or []:
         if a.get("artifactId") == name or a.get("name") == name:

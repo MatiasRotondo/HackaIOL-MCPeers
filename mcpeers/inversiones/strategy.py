@@ -8,19 +8,23 @@ CONDITIONS = ("variacion_semanal", "media_movil", "variacion_desde_compra", "bre
 AMOUNTS = ("pct_saldo", "cantidad", "ars")
 WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábados", "domingos")
 
+OPTIONAL = ("dias_semana",)
+
 _NULLABLE_STR = {"type": ["string", "null"]}
 _NULLABLE_NUM = {"type": ["number", "null"]}
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["nombre", "activo", "mercado", "lado", "dia_semana", "condiciones", "monto", "mandato", "supuestos"],
+    "required": ["nombre", "activo", "mercado", "lado", "dia_semana", "dias_semana", "condiciones", "monto", "mandato",
+                 "supuestos"],
     "properties": {
         "nombre": {"type": "string"},
         "activo": {"type": "string"},
         "mercado": {"type": "string", "enum": ["BCBA", "NYSE", "NASDAQ", "AMEX"]},
         "lado": {"type": "string", "enum": ["buy", "sell"]},
         "dia_semana": {"type": ["integer", "null"]},
+        "dias_semana": {"type": "array", "items": {"type": "integer"}},
         "condiciones": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
             "required": ["tipo", "activo", "operador", "umbral_pct", "semanas", "par", "contra_activo", "contra_par"],
@@ -47,6 +51,13 @@ SCHEMA: dict[str, Any] = {
 }
 
 
+def days_of(strategy: dict[str, Any]) -> list[int]:
+    days = set(strategy.get("dias_semana") or [])
+    if strategy.get("dia_semana") is not None:
+        days.add(int(strategy["dia_semana"]))
+    return sorted(days)
+
+
 def canonical(strategy: dict[str, Any]) -> str:
     body = {k: v for k, v in strategy.items() if k != "supuestos"}
     return json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
@@ -59,15 +70,17 @@ def digest(strategy: dict[str, Any]) -> str:
 def validate(strategy: Any) -> list[str]:
     if not isinstance(strategy, dict):
         return ["la estrategia tiene que ser un objeto"]
-    missing = [k for k in SCHEMA["required"] if k not in strategy]
+    missing = [k for k in SCHEMA["required"] if k not in strategy and k not in OPTIONAL]
     if missing:
         return [f"faltan campos: {', '.join(missing)}"]
     errors = []
     if strategy["lado"] not in ("buy", "sell"):
         errors.append("lado inválido: buy o sell")
-    if strategy["dia_semana"] is not None and not 0 <= int(strategy["dia_semana"]) <= 6:
-        errors.append("dia_semana va de 0 (lunes) a 6 (domingo)")
-    if not strategy["condiciones"] and strategy["dia_semana"] is None:
+    if any(not isinstance(d, int) or isinstance(d, bool) or not 0 <= d <= 6
+           for d in [*(strategy.get("dias_semana") or []), *([strategy["dia_semana"]] if strategy["dia_semana"] is not None else [])]):
+        errors.append("los días de la semana van de 0 (lunes) a 6 (domingo)")
+        return errors
+    if not strategy["condiciones"] and not days_of(strategy):
         errors.append("hace falta al menos una condición o un día de la semana")
     for c in strategy["condiciones"]:
         if c.get("tipo") not in CONDITIONS:
@@ -118,7 +131,9 @@ def describe(strategy: dict[str, Any]) -> list[str]:
     amount = strategy["monto"]
     how = {"pct_saldo": f"el {_pct(amount['valor'])} del saldo disponible", "cantidad": f"{amount['valor']:g} unidades",
            "ars": f"{_ars(amount['valor'])}"}[amount["tipo"]]
-    when = f"Los {WEEKDAYS[strategy['dia_semana']]}" if strategy["dia_semana"] is not None else "Cuando se cumpla"
+    names = [WEEKDAYS[d] for d in days_of(strategy)]
+    when = ("Los " + (", ".join(names[:-1]) + " y " + names[-1] if len(names) > 1 else names[0])) if names \
+        else "Cuando se cumpla"
     lines = [f"{when}: {side} {strategy['activo']} por {how}"]
     if strategy["condiciones"]:
         lines.append("Solo si: " + " y ".join(describe_condition(c) for c in strategy["condiciones"]))

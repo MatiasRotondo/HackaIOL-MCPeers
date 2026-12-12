@@ -33,7 +33,7 @@ A2A 1.0 sobre JSON-RPC, en `http://<host>:8768/`.
 
 | Skill | `data` de entrada | Artifact de salida |
 |---|---|---|
-| `interpretar_estrategia` | `{"usuario": str, "pedido": str, "hoy": "AAAA-MM-DD", "anterior": estrategia \| null, "correccion": str \| null}` | `estrategia`: una estrategia válida según el schema del punto 3 |
+| `interpretar_estrategia` | `{"usuario": str, "pedido": str, "hoy": "AAAA-MM-DD", "anterior": estrategia \| null, "correccion": str \| null}` | `estrategia`: la primera estrategia válida según el schema del punto 3; `estrategias`: todas (una por activo); `firmas`: `[{firma_id, descripcion}]`, una por estrategia. Si falta un dato (por ejemplo cuándo operar), la `Task` queda en `TASK_STATE_INPUT_REQUIRED` con la pregunta para la persona en `status.message`, y no se pide ninguna firma |
 | `evaluar_ahora` | `{"hoy": "AAAA-MM-DD", "usuario": str \| null}` (con `usuario` evalúa solo los mandatos de esa persona) | `evaluacion`: `{"lineas": [str]}`, qué evaluó y qué pidió |
 | `generar_vista` (etapa 2) | `{"pedido": str}` | `a2ui`: lista de mensajes A2UI con el catálogo que define el Gateway |
 
@@ -71,6 +71,7 @@ URL interna `http://inversiones:8769/mcp` (en local `http://127.0.0.1:8769/mcp`)
   "nombre": "SPY en baja",
   "activo": "SPY", "mercado": "BCBA", "lado": "buy",
   "dia_semana": 0,
+  "dias_semana": [],
   "condiciones": [
     {"tipo": "variacion_semanal", "activo": "SPYD", "operador": "menor", "umbral_pct": 0},
     {"tipo": "media_movil", "activo": "SPY", "operador": "mayor", "semanas": 200}
@@ -82,7 +83,9 @@ URL interna `http://inversiones:8769/mcp` (en local `http://127.0.0.1:8769/mcp`)
 }
 ```
 
-Tipos de condición: `variacion_semanal`, `media_movil`, `variacion_desde_compra`, `brecha_dolar_implicito` (arbitraje). Tipos de monto: `pct_saldo`, `cantidad`, `ars`. `dia_semana`: 0 = lunes … 6 = domingo, o `null`.
+Tipos de condición: `variacion_semanal`, `media_movil`, `variacion_desde_compra`, `brecha_dolar_implicito` (arbitraje). Tipos de monto: `pct_saldo`, `cantidad`, `ars`. `dia_semana`: 0 = lunes … 6 = domingo, o `null`. `dias_semana`: lista de esos días para operar varios (opcional en estrategias viejas; vacía = sin restricción). Hace falta al menos una condición o un día en cualquiera de los dos campos. Una estrategia opera un solo activo: un pedido con varios activos se convierte en varias estrategias.
+
+**Quién valida qué.** El MCP de inversiones es dueño de las reglas de una estrategia (`validar_estrategia`). El agente las usa para decidir si pide la firma o le hace una pregunta a la persona; no las relaja ni las inventa. El Gateway las vuelve a aplicar en `pedir_firma` (si no es válida, no hay firma) y valida cada orden contra la copia firmada: es la última barrera, no la que redacta las preguntas.
 
 ## 4. El ciclo del agente
 

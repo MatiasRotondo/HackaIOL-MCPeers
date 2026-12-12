@@ -14,6 +14,7 @@ from mcpeers.agent import clients, interpreter, loop, store, views
 
 COMPLETED = "TASK_STATE_COMPLETED"
 FAILED = "TASK_STATE_FAILED"
+INPUT_REQUIRED = "TASK_STATE_INPUT_REQUIRED"
 UNAUTHORIZED = -32000
 TASK_NOT_FOUND = -32001
 INVALID_REQUEST = -32600
@@ -86,8 +87,8 @@ class Skills:
     async def interpretar_estrategia(self, data: dict[str, Any]) -> list[dict[str, Any]]:
         data = {**data, "hoy": data.get("hoy") or store.today()}
         result = await interpreter.interpret(data, self.gateway, self.inversiones, self.llm)
-        return [artifact("estrategia", result["estrategia"]),
-                artifact("firma", {"firma_id": result["firma_id"], "descripcion": result["descripcion"]})]
+        return [artifact("estrategia", result["estrategias"][0]), artifact("estrategias", result["estrategias"]),
+                artifact("firmas", result["firmas"])]
 
     async def evaluar_ahora(self, data: dict[str, Any]) -> list[dict[str, Any]]:
         lines = await loop.evaluate_all(data.get("hoy") or store.today(), True, self.gateway, self.inversiones,
@@ -114,6 +115,8 @@ class Agent:
         else:
             try:
                 result = task(COMPLETED, await handler(payload(message)))
+            except interpreter.NeedsInfo as exc:
+                result = task(INPUT_REQUIRED, reason=exc.question)
             except NotImplementedError as exc:
                 result = task(FAILED, reason=str(exc))
             except clients.NotLinked:

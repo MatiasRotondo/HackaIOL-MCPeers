@@ -386,6 +386,9 @@ class Gateway:
                                                                     "usuario": state.CURRENT_USER.get()})
         except agent_link.AgentUnavailable as exc:
             return text(f"🔌 {exc}", error=True)
+        if agent_link.needs_input(task):
+            return text("❓ " + agent_link.status_text(task) + "\nPreguntale esto a la persona y volvé a llamar a "
+                        "crear_estrategia con el pedido completo, sumando lo que conteste.")
         if not agent_link.completed(task):
             return text(f"El agente no pudo armar la estrategia: {agent_link.status_text(task)}", error=True)
         pending = mandates.pending_signatures()
