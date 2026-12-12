@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IOL Gateway · Cómo usarlo</title>
+<style>
+  :root { --violet: #6439FF; --navy: #06083F; --muted: #5B5C8C; --lavender: #F4F4FF; --line: #ECEEFB; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--navy); background: #fff; line-height: 1.55; }
+  header { background: var(--navy); color: #fff; padding: 28px 20px; }
+  header h1 { margin: 0; font-size: 26px; }
+  header p { margin: 6px 0 0; color: #C9CAE8; }
+  main { max-width: 820px; margin: 0 auto; padding: 8px 20px 48px; }
+  h2 { font-size: 19px; margin: 32px 0 10px; color: var(--violet); }
+  code { background: var(--lavender); border-radius: 6px; padding: 2px 6px; font-size: 14px; }
+  ol, ul { padding-left: 22px; }
+  li { margin: 4px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .box { background: var(--lavender); border-radius: 14px; padding: 14px 18px; margin: 12px 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>IOL Gateway</h1>
+  <p>Un servidor MCP que se pone delante de tu cuenta de IOL: aplica tus reglas y te pide aprobación antes de operar.</p>
+</header>
+<main>
+
+<h2>Qué es</h2>
+<p>Tu asistente de IA (Claude) le habla al Gateway y el Gateway le habla a IOL. Cada pedido pasa por tus reglas: se permite, te pide aprobación o se bloquea, siempre con el motivo. Tu token de IOL queda en el Gateway: Claude nunca lo ve. Cada decisión queda en un audit log verificable.</p>
+
+<h2>Cómo conectarlo</h2>
+<ol>
+  <li>En Claude Desktop: <b>Settings → Connectors → Add custom connector</b>.</li>
+  <li>URL: <code>https://mcpeers.summifai.net/mcp</code></li>
+  <li>Claude abre el login del Gateway, que te lleva al login de IOL. Entrá con tu usuario de IOL y aceptá el acceso.</li>
+  <li>Listo: abrí un chat nuevo y activá el conector.</li>
+</ol>
+
+<h2>Qué le podés pedir</h2>
+<table>
+  <tr><th>Pedido de ejemplo</th><th>Qué hace</th></tr>
+  <tr><td>"¿Cuánto saldo tengo?" · "Mostrame mi cartera" · "¿A cuánto está GGAL?"</td><td>Consultas a IOL: saldo, cartera, cotizaciones, historial, curvas, cauciones, FCI. Se permiten siempre.</td></tr>
+  <tr><td>"Comprá 2 SPY"</td><td>Arma la orden, la valida con IOL y la evalúa con tus reglas.</td></tr>
+  <tr><td>"¿Pasaría una compra de 10 AAPL?"</td><td><code>simular_orden</code>: dice si pasaría, pediría aprobación o quedaría bloqueada, sin ejecutar nada.</td></tr>
+  <tr><td>"¿Cuáles son mis reglas?"</td><td><code>consultar_reglas</code>: tus reglas en castellano y en Cedar, y lo operado hoy.</td></tr>
+  <tr><td>"¿Tengo algo pendiente?"</td><td><code>revisar_pendientes</code>: te muestra lo que espera tu aprobación.</td></tr>
+  <tr><td>"Verificá el audit log"</td><td><code>verificar_audit</code>: comprueba la cadena de hashes y muestra las últimas decisiones.</td></tr>
+</table>
+
+<h2>Tus reglas (valores por defecto)</h2>
+<table>
+  <tr><th>Regla</th><th>Qué hace</th></tr>
+  <tr><td>Activos permitidos</td><td>Solo se operan SPY, IBIT, AAPL, MELI, GGAL, YPFD, AL30, GD30 y sus versiones en dólares.</td></tr>
+  <tr><td>Tope por orden</td><td>Bloquea las órdenes de más de $500.000.</td></tr>
+  <tr><td>Tope diario</td><td>Bloquea si con la orden se superan $1.000.000 en el día.</td></tr>
+  <tr><td>Aprobación</td><td>Las órdenes de más de $100.000 esperan tu OK.</td></tr>
+  <tr><td>Cooldown</td><td>Tienen que pasar 10 minutos entre una orden y la siguiente: frena los loops de un agente.</td></tr>
+  <tr><td>Horario</td><td>Lunes a viernes de 11 a 17. <span class="muted">Desactivado en el demo del sábado.</span></td></tr>
+  <tr><td>Otras operaciones</td><td>Cancelar órdenes, cauciones, FCI y stop loss siempre esperan tu OK.</td></tr>
+  <tr><td>Cuenta real</td><td>Contra una cuenta real, <b>toda</b> operación espera tu OK, además de las reglas.</td></tr>
+  <tr><td>Declaración jurada</td><td>Aceptarla tiene efecto legal: el Gateway no lo hace nunca.</td></tr>
+</table>
+
+<h2>Cómo se aprueba</h2>
+<div class="box">Cuando una orden necesita tu OK, el Gateway te muestra un formulario en Claude con la orden, el monto y la regla que lo pidió. Lo respondés vos: <b>el modelo no lo puede contestar por vos</b>. Si no respondés, queda pendiente y la ves con "¿Tengo algo pendiente?".</div>
+
+<h2>Si algo queda bloqueado</h2>
+<p>Claude te dice qué regla lo bloqueó y por qué. El Gateway no deja esquivarla: por ejemplo, partir una orden para pasar un tope también cuenta en el tope diario.</p>
+
+<p class="muted">El IOL Gateway informa, simula y ejecuta las reglas que vos definís; no recomienda inversiones. No es asesoramiento financiero (Ley 26.831 / CNV). Proyecto MCPeers · HackaIOL 2026.</p>
+</main>
+</body>
+</html>
