@@ -1,10 +1,14 @@
 .venv
 .git
+.github
+.vscode
+.claude
 state
 infra
 docs
 *.md
 .env
 .env.*
-.claude
-__pycache__
+**/__pycache__
+**/*.pyc
+*.db
