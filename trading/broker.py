@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import os
 import time
+import uuid
 from typing import Any
 
 from mcpeers.iol.api import IOLApi, IOLApiError, cash_available, estimate_totals
@@ -12,6 +13,10 @@ from trading.env import STATE
 
 def autonomous() -> bool:
     return os.environ.get("IOL_LIVE") == "1" and os.environ.get("TRADING_AUTONOMOUS") == "1"
+
+
+def dry_run() -> bool:
+    return os.environ.get("TRADING_DRY_RUN") == "1"
 
 
 def log(kind: str, **data: Any) -> None:
@@ -46,6 +51,10 @@ class Broker:
 
     async def order(self, symbol: str, side: str, quantity: float, price: float | None = None, term: str = "T1",
                     reason: str = "") -> dict[str, Any]:
+        if dry_run():
+            limit = round(price, 2) if price is not None else None
+            log("dry_order", symbol=symbol, side=side, quantity=quantity, price=limit, term=term, reason=reason)
+            return {"order_id": f"dry-{uuid.uuid4().hex[:12]}", "dry_run": True}
         if not autonomous():
             raise PermissionError("Falta IOL_LIVE=1 y TRADING_AUTONOMOUS=1 en .env para operar solo")
         limit = round(price, 2) if price is not None else None
@@ -60,6 +69,8 @@ class Broker:
         return result
 
     async def cancel(self, order_id: str) -> Any:
+        if dry_run() or str(order_id).startswith("dry-"):
+            return None
         if not autonomous():
             raise PermissionError("Falta IOL_LIVE=1 y TRADING_AUTONOMOUS=1 en .env para operar solo")
         result = await self.api.cancel_order(order_id, human_approved=True)
@@ -72,15 +83,24 @@ class Broker:
                                          (today + dt.timedelta(days=1)).isoformat(), **filters)
 
     async def wait_order(self, order_id: str, timeout: float = 10.0) -> dict[str, Any] | None:
+        if str(order_id).startswith("dry-"):
+            return None
         deadline = time.monotonic() + timeout
         last = None
         while time.monotonic() < deadline:
-            ops = await self.operations(transaction_id=order_id)
+            try:
+                ops = await self.operations(transaction_id=order_id)
+            except IOLApiError as exc:
+                if exc.status not in (429, 500, 502, 503, 504):
+                    raise
+                import anyio
+                await anyio.sleep(1.5)
+                continue
             match = [o for o in ops if str(o.get("order_id") or o.get("id") or o.get("transaction_id")) == str(order_id)]
             last = (match or ops or [None])[0]
             status = str((last or {}).get("status", "")).lower()
             if status in ("completed", "filled", "executed", "cancelled", "rejected", "failed", "terminada", "cancelada"):
                 return last
             import anyio
-            await anyio.sleep(0.5)
+            await anyio.sleep(1.0)
         return last
