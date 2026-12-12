@@ -99,7 +99,7 @@
   }
   function resize() {
     send({ method: "ui/notifications/size-changed",
-           params: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight } });
+           params: { width: document.documentElement.scrollWidth, height: Math.ceil(root.getBoundingClientRect().height) + 6 } });
   }
 
   function el(tag, cls, text) {
@@ -255,7 +255,7 @@
     if (m.method === "ui/notifications/tool-result") show(m.params);
   });
 
-  new ResizeObserver(resize).observe(document.body);
+  new ResizeObserver(resize).observe(root);
   request("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "mcpeers-tarjeta", version: "1.0.0" },
                              appCapabilities: {} })
     .then(() => send({ method: "ui/notifications/initialized", params: {} }))
