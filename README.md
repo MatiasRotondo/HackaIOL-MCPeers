@@ -7,7 +7,7 @@ Proyecto del equipo **MCPeers** para la **HackaIOL** (ITBA × IOL, 12/12/2026).
 El **IOL Gateway** es un servidor MCP que se pone **entre cualquier asistente de IA y tu cuenta de IOL**. El asistente (Claude, Cursor, un agente propio) le habla al Gateway como si fuera el MCP de IOL, y el Gateway decide qué llega a la cuenta:
 
 - **Reglas fuera de la IA.** Cada llamada pasa por tus reglas, escritas en [Cedar](https://www.cedarpolicy.com/): topes por orden y por día, activos permitidos, horario de mercado y freno a los loops. El modelo no las puede saltear.
-- **Vos aprobás, no la IA.** Cuando una regla lo pide, la orden espera tu aprobación en un formulario que te muestra el cliente y que el modelo no puede responder por vos.
+- **Vos aprobás, no la IA.** El asistente no opera por vos: prepara la orden y te aparece una tarjeta con los botones **Aprobar / Rechazar** (y el mismo pedido por Telegram). El modelo no puede apretar esos botones, y un pedido sin respuesta vence a los 10 minutos.
 - **El token de IOL no sale del Gateway.** Te conectás con el login oficial de IOL. El Gateway guarda el token cifrado y le da al asistente un token propio, así que el asistente nunca ve tu acceso a IOL.
 - **Tarjetas en el chat (A2UI como MCP App).** Las estrategias para firmar, las órdenes para aprobar y las vistas que pedís ("mostrame…") aparecen como tarjetas dentro de Claude Desktop, con botones que solo puede usar la persona.
 - **Estrategias con mandato firmado.** Le pedís una estrategia al agente de inversiones, la firmás (o la rechazás) y él la vigila 24/7. Si la firmaste como **autónoma**, opera sola dentro de ese mandato; si es **manual**, cada orden te llega por **Telegram** para aprobarla.
@@ -34,7 +34,7 @@ El Gateway está desplegado en:
 https://mcpeers.summifai.net/mcp
 ```
 
-No hace falta instalar nada: se agrega como **servidor MCP remoto** en tu cliente. La primera vez, el cliente te manda al **login oficial de IOL**.
+No hace falta instalar nada: se agrega como **servidor MCP remoto** en tu cliente. La primera vez, el Gateway te pide que elijas un **usuario** y después te manda al **login oficial de IOL**. Hay una guía corta en <https://mcpeers.summifai.net/docs>. Para correrlo en tu máquina, ver [Cómo levantarlo en local](#cómo-levantarlo-en-local).
 
 > ⚠️ **Usá la cuenta de prueba de IOL.** La cuenta de prueba opera con plata ficticia **solo a través del MCP y la API**. Si operás desde la web o la app de IOL, **la plata es real**.
 
@@ -42,7 +42,7 @@ No hace falta instalar nada: se agrega como **servidor MCP remoto** en tu client
 
 La pantalla es la de IOL (`mcp.invertironline.com`, "Autorizar acceso"):
 
-1. Entrá con el **usuario y la contraseña de la cuenta de prueba**.
+1. Antes, el Gateway te pide tu **usuario del Gateway** (de 3 a 32 caracteres: minúsculas, números, guion y guion bajo). Después, en IOL, entrá con el **usuario y la contraseña de la cuenta de prueba**.
 2. En **Modo de acceso**, elegí **Automático**: las aprobaciones las da el Gateway. *Solo lectura* no deja operar, y *Confirmar operaciones* manda links de confirmación.
 3. Aceptá los términos y tocá **Autorizar acceso**. Volvés a tu cliente, ya conectado.
 
@@ -52,6 +52,7 @@ La pantalla es la de IOL (`mcp.invertironline.com`, "Autorizar acceso"):
 2. Nombre: `IOL Gateway`. URL: `https://mcpeers.summifai.net/mcp`.
 3. Tocá **Connect** y hacé el login de IOL.
 4. En un chat nuevo, activá el conector **IOL Gateway** desde el menú de herramientas.
+5. La primera vez, Claude pide permiso por cada tool: elegí **Always allow** (o configuralo en *Settings → Connectors → IOL Gateway*). Ninguna tool ejecuta una orden sola: siempre hace falta tu botón.
 
 ### Claude Code
 
@@ -70,17 +71,49 @@ Cualquier cliente que soporte **servidores MCP remotos (Streamable HTTP) con OAu
 | Cursor | `~/.cursor/mcp.json` | `{"mcpServers": {"iol-gateway": {"url": "https://mcpeers.summifai.net/mcp"}}}` |
 | VS Code | `.vscode/mcp.json` | `{"servers": {"iol-gateway": {"type": "http", "url": "https://mcpeers.summifai.net/mcp"}}}` |
 
+## Cómo levantarlo en local
+
+Corre todo contra un **mock de IOL** con datos sintéticos: no hace falta cuenta ni plata real.
+
+**Requisitos:** Git, `make` y [uv](https://docs.astral.sh/uv/) 0.8 o más (instala Python 3.11 y las dependencias). Para el agente, una clave de la API de Anthropic.
+
+```bash
+git clone https://github.com/MatiasRotondo/HackaIOL-MCPeers.git
+cd HackaIOL-MCPeers
+make setup                 # instala las dependencias en .venv/ y crea .env desde .env.example
+```
+
+En `.env`, completá `ANTHROPIC_API_KEY` y poné cualquier texto largo en `GATEWAY_AGENT_TOKEN`. El resto ya viene listo (`IOL_TARGET=mock`). Después, cada uno en su terminal:
+
+```bash
+make inversiones           # MCP de inversiones en :8769
+make gateway               # IOL Gateway en http://127.0.0.1:8766/mcp (con el mock de IOL adentro)
+make agente                # agente de inversiones, A2A en :8768
+```
+
+**Verificar que anda y conectarlo:**
+
+```bash
+make probar-gateway                                                            # reglas, simulaciones y bloqueos
+uv run python -m pytest -q tests                                               # tests
+claude mcp add --transport http iol-gateway-local http://127.0.0.1:8766/mcp    # usarlo desde Claude Code
+```
+
+Opcional: `make telegram` vincula tu chat para las aprobaciones (con `TELEGRAM_BOT_TOKEN` de @BotFather en `.env`). El paso a paso completo, con la cuenta de prueba de IOL y Claude Desktop, está en [`docs/desarrollo.md`](docs/desarrollo.md); el deploy en AWS, en [`docs/deploy.md`](docs/deploy.md).
+
 ## Qué probar
+
+> La cuenta de prueba del deploy quedó sin pesos disponibles (está toda invertida), así que hoy IOL rechaza las compras por saldo insuficiente. Para ver una orden completa, usá una **venta** de algo que la cuenta tiene, como MELI.
 
 | Pedile al asistente | Qué pasa |
 |---|---|
 | *"¿Cuánto saldo tengo?"* | Lectura: pasa directo y responde con los datos de la cuenta de prueba |
 | *"¿Cuáles son mis reglas?"* | Muestra los topes, los activos permitidos y las reglas en Cedar (`consultar_reglas`) |
 | *"¿Pasaría una compra de 100 GGAL?"* | Simula la orden contra las reglas sin ejecutarla (`simular_orden`) |
-| *"Comprá 1 GGAL"* | Te aparece un **formulario de aprobación**: con la cuenta de IOL, toda operación lo pide. Aprobás y se ejecuta |
+| *"Vendé 1 MELI"* | El asistente prepara la orden (`preparar_orden`), IOL la valida y te aparece una **tarjeta** con **Aprobar / Rechazar** (también por Telegram). Aprobás y llega el comprobante con el número de orden de IOL |
 | *"Comprá 1.000 GGAL"* | 🛑 **Bloqueada** por el tope por orden, con el motivo |
 | *"Aceptá la declaración jurada"* | 🛑 Bloqueada siempre: `accept_ddjj` tiene efecto legal |
-| *"Creá una estrategia que compre 2 SPY los lunes si está sobre su media de 10 semanas, autónoma"* | El agente la interpreta (A2A) y aparece una **tarjeta** con lo que pediste vs. lo que entendió: la **firmás** o la rechazás con los botones |
+| *"Creá una estrategia manual que venda 1 MELI si MELI está por debajo de su media de 10 semanas, tope $30.000 por orden, hasta marzo"* | El agente la interpreta (A2A) y aparece una **tarjeta** con lo que pediste vs. lo que entendió: la **firmás** o la rechazás con los botones. Si falta un dato, el agente te lo pregunta |
 | *"Mostrame mis estrategias"* / *"Pausá todo"* | Tarjeta con los mandatos firmados (con botón para pausar) y el botón de pánico |
 | *"Mostrame cómo vienen GGAL y SPY"* | El agente arma una **vista A2UI** con precios, gráfico y tus estrategias; el Gateway la valida contra su catálogo antes de mostrarla |
 | *"¿Tengo algo pendiente?"* | Tarjeta con lo que espera tu firma o tu aprobación (`revisar_pendientes`) |
@@ -132,7 +165,7 @@ uv run python -m unittest discover -s tests -v
 
 Aparte del Gateway, [`trading/`](trading/) tiene el bot que operó en la competencia del simulador. Usa la API REST (`IOLApi`), y sus datos y logs quedan en `state/trading/`, fuera de git.
 
-- **Estrategia** ([`trading/aggressive.py`](trading/aggressive.py)): cada activo tiene un precio habitual, que es un promedio exponencial de los últimos minutos con vida media de 15 min. Cuando el precio de venta cae 0,6 % por debajo, el bot compra en lotes de 1 M ARS o 800 USD, con hasta 10 posiciones en pesos y 6 en dólares. Enseguida deja una venta pasiva 1,15 % arriba, que cubre el 1 % de comisiones de ida y vuelta. A las 16:56 vende las posiciones en dólares y a las 16:58 cancela las órdenes pendientes.
+- **Estrategia** ([`trading/aggressive.py`](trading/aggressive.py)): cada activo tiene un precio habitual, que es un promedio exponencial de los últimos minutos con vida media de 15 min. Cuando el precio de venta cae 0,7 % por debajo, el bot compra en lotes de 1 M ARS o 800 USD, con hasta 10 posiciones en pesos y 6 en dólares. Enseguida deja una venta pasiva 1,35 % arriba, que cubre el 1 % de comisiones de ida y vuelta. A las 16:56 vende las posiciones en dólares y a las 16:58 cancela las órdenes pendientes.
 - **Habilitación:** opera solo con `IOL_LIVE=1` y `TRADING_AUTONOMOUS=1` en `.env` (decisión 24). Sin esas dos variables, `Broker.order` falla.
 - **Simulación:** con `TRADING_DRY_RUN=1` corre igual, pero no manda ni cancela órdenes: solo registra lo que haría. Es el modo por defecto en el deploy. `TRADING_CYCLE_S` cambia cada cuántos segundos lee precios (por defecto, 6).
 
@@ -154,7 +187,7 @@ Se abre en <http://localhost:3000>, sin login. Muestra:
 - las posiciones abiertas con su resultado por realizar;
 - un radar con la distancia de cada precio a su precio habitual.
 
-**En AWS**, el bot, el exportador y Grafana se deployan con el resto del sistema, con el perfil `trading` de `deploy/docker-compose.yml` (ver [`docs/deploy.md`](docs/deploy.md#bot-de-trading-y-dashboard-opcional)).
+**En AWS**, el bot, el exportador y Grafana se deployan con el resto del sistema, con el perfil `trading` de `deploy/docker-compose.yml` (ver [`docs/deploy.md`](docs/deploy.md#bot-de-trading-y-dashboard-opcional)). El dashboard del deploy está en <https://mcpeers.summifai.net/dashboard/>, en solo lectura, y ahí el bot corre en simulación.
 
 El JSON del dashboard se regenera con `.venv/bin/python -m trading.dashboard.build_dashboard`. Para comprobar que anda, `curl -s localhost:3000/api/datasources/uid/trading/health` tiene que responder `"status":"OK"`.
 
@@ -223,9 +256,12 @@ Viven en [`mcpeers/gateway/reglas.cedar`](mcpeers/gateway/reglas.cedar). Cada un
 | `cooldown` | 10 minutos entre órdenes de la misma estrategia (o tuyas): frena los loops de un agente | 🛑 deny |
 | `aprobacion_humana` | Órdenes de más de $100.000; con la cuenta de IOL, todas. No aplica a estrategias autónomas dentro de su mandato | ✋ ask |
 | `mandato_*` | Las órdenes del agente tienen que entrar en el mandato que firmaste: firmado y vigente, activos, topes por orden y por día, solo límite | 🛑 deny |
-| `estrategia_no_autonoma` | Cada orden de una estrategia manual espera tu OK (por Telegram) | ✋ ask |
+| `estrategia_no_autonoma` | Cada orden de una estrategia manual espera tu OK (por Telegram o en la tarjeta) | ✋ ask |
+| `cuenta_real` (fija, en código) | Con una cuenta de IOL, toda operación espera tu OK, salvo las de una estrategia autónoma dentro de su mandato | ✋ ask |
 | `aprobar_otras_operaciones` | Cancelar órdenes, cauciones, FCI y stop loss | ✋ ask |
 | `ddjj` | `accept_ddjj`: nunca | 🛑 deny |
+
+Un pedido de aprobación que nadie responde **vence a los 10 minutos** (`GATEWAY_PEDIDO_VENCE_SEGUNDOS`).
 
 ## Cómo se conecta, paso a paso
 
@@ -254,7 +290,7 @@ sequenceDiagram
 |---|---|
 | [`docs/arquitectura.md`](docs/arquitectura.md) | Las piezas y el flujo de una orden |
 | [`docs/contrato-agente.md`](docs/contrato-agente.md) | Qué se dicen el Gateway, el agente y el MCP de inversiones |
-| [`docs/probar.md`](docs/probar.md) | Cómo probarlo paso a paso con la cuenta de prueba |
+| [`docs/probar.md`](docs/probar.md) | Cómo probarlo paso a paso con la cuenta de prueba, y las limitaciones conocidas |
 | [`docs/demo.md`](docs/demo.md) | El guion del demo de 3 minutos |
 | [`docs/decisiones.md`](docs/decisiones.md) | Las decisiones de diseño y por qué |
 | [`docs/deploy.md`](docs/deploy.md) | El deploy en AWS (EC2, Caddy, Terraform) |
