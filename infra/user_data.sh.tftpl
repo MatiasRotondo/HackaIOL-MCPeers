@@ -1,36 +1,43 @@
 #!/bin/bash
 set -euo pipefail
 
+dnf upgrade -y --security
 dnf install -y docker
+mkdir -p /etc/docker
+cat > /etc/docker/daemon.json <<'MCPEERS_DAEMON'
+{"live-restore": true, "no-new-privileges": true, "icc": true}
+MCPEERS_DAEMON
 systemctl enable --now docker
-mkdir -p /usr/local/lib/docker/cli-plugins
-curl -fsSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 \
-  -o /usr/local/lib/docker/cli-plugins/docker-compose
-chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 
-mkdir -p /opt/mcpeers
-cat > /opt/mcpeers/docker-compose.yml <<'MCPEERS_COMPOSE'
-${compose}
-MCPEERS_COMPOSE
+base=https://github.com/docker/compose/releases/latest/download
+curl -fsSL "$base/docker-compose-linux-aarch64" -o /tmp/docker-compose
+curl -fsSL "$base/docker-compose-linux-aarch64.sha256" -o /tmp/docker-compose.sha256
+echo "$(cut -d' ' -f1 /tmp/docker-compose.sha256)  /tmp/docker-compose" | sha256sum -c -
+install -D -m 0755 /tmp/docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
 
-cat > /opt/mcpeers/Caddyfile <<'MCPEERS_CADDY'
-${caddyfile}
-MCPEERS_CADDY
-
+install -d -m 0700 /opt/mcpeers
 cat > /opt/mcpeers/refresh.sh <<'MCPEERS_REFRESH'
 #!/bin/bash
 set -euo pipefail
+umask 077
 cd /opt/mcpeers
 aws ssm get-parameters-by-path --region ${region} --path /mcpeers --with-decryption \
   --query 'Parameters[].[Name,Value]' --output text | sed 's#^/mcpeers/##; s#\t#=#' > .env
-echo "IMAGE=${image}" >> .env
-echo "DOMAIN=${domain}" >> .env
-chmod 600 .env
+{
+  echo "IMAGE=${app_image}"
+  echo "CADDY_IMAGE=${caddy_image}"
+  echo "DOMAIN=${domain}"
+  echo "AWS_REGION=${region}"
+  echo "LOG_GROUP=${log_group}"
+  grep -q '^WORKER_EVENTS_URL=.\+' .env && echo "COMPOSE_PROFILES=worker" || true
+} >> .env
 aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
+docker pull ${app_image}
+docker run --rm --entrypoint cat ${app_image} /app/deploy/docker-compose.yml > docker-compose.yml
 docker compose --env-file .env pull
 docker compose --env-file .env up -d --remove-orphans
 docker image prune -f
 MCPEERS_REFRESH
-chmod +x /opt/mcpeers/refresh.sh
+chmod 0700 /opt/mcpeers/refresh.sh
 
-/opt/mcpeers/refresh.sh || echo "Todavía no hay imagen en ECR: corré make -C infra deploy"
+/opt/mcpeers/refresh.sh || echo "Todavía no hay imágenes en ECR: corré make -C infra deploy"
