@@ -24,6 +24,9 @@ def entries() -> list[dict[str, Any]]:
 
 
 def record(event: str, **data: Any) -> dict[str, Any]:
+    user = state.CURRENT_USER.get()
+    if user and "usuario" not in data:
+        data["usuario"] = user
     with state.locked():
         previous = entries()
         entry = {"n": len(previous), "ts": state.now().isoformat(timespec="seconds"), "evento": event, **data,
@@ -45,4 +48,4 @@ def verify() -> dict[str, Any]:
 
 def orders_today(day: dt.date) -> list[dict[str, Any]]:
     return [e for e in entries() if e["evento"] == "ejecutada" and e.get("tool") == "place_order"
-            and dt.datetime.fromisoformat(e["ts"]).date() == day]
+            and dt.datetime.fromisoformat(e["ts"]).date() == day and state.visible(e)]

@@ -13,8 +13,12 @@ def fingerprint(tool: str, args: dict[str, Any]) -> str:
     return json.dumps([tool, args], sort_keys=True, ensure_ascii=False)
 
 
-def all_() -> dict[str, dict[str, Any]]:
+def raw() -> dict[str, dict[str, Any]]:
     return state.read(FILE, {})
+
+
+def all_() -> dict[str, dict[str, Any]]:
+    return {pid: p for pid, p in raw().items() if state.visible(p)}
 
 
 def get(pid: str) -> dict[str, Any] | None:
@@ -27,14 +31,16 @@ def pending() -> dict[str, dict[str, Any]]:
 
 def create(tool: str, args: dict[str, Any], principal: str, reason: str, **extra: Any) -> str:
     with state.locked():
-        data = all_()
+        data = raw()
+        user = state.CURRENT_USER.get()
         for pid, p in data.items():
-            if p["estado"] == "pendiente" and p["huella"] == fingerprint(tool, args) and p["principal"] == principal:
+            if (p["estado"] == "pendiente" and p["huella"] == fingerprint(tool, args) and p["principal"] == principal
+                    and p.get("usuario") == user):
                 return pid
         pid = secrets.token_hex(3)
         data[pid] = {"tool": tool, "args": args, "principal": principal, "motivo": reason, "estado": "pendiente",
                      "huella": fingerprint(tool, args), "codigo": secrets.token_urlsafe(16),
-                     "creado": state.now().isoformat(timespec="seconds"), **extra}
+                     "creado": state.now().isoformat(timespec="seconds"), "usuario": user, **extra}
         state.write(FILE, data)
     audit.record("pedido", pedido=pid, tool=tool, args=args, principal=principal, motivo=reason)
     return pid
@@ -42,9 +48,9 @@ def create(tool: str, args: dict[str, Any], principal: str, reason: str, **extra
 
 def resolve(pid: str, decision: str, code: str | None, channel: str) -> dict[str, Any]:
     with state.locked():
-        data = all_()
+        data = raw()
         p = data.get(pid)
-        if not p or p["estado"] != "pendiente":
+        if not p or p["estado"] != "pendiente" or not state.visible(p):
             raise KeyError(f"No hay un pedido pendiente con id {pid}.")
         if code is not None and not secrets.compare_digest(code, p["codigo"]):
             raise KeyError("El código de aprobación no es válido.")
@@ -64,7 +70,7 @@ def approved_for(tool: str, args: dict[str, Any], principal: str) -> str | None:
 
 def consume(pid: str) -> None:
     with state.locked():
-        data = all_()
+        data = raw()
         if data.get(pid, {}).get("estado") != "aprobado":
             raise KeyError(f"La aprobación {pid} ya se usó.")
         data[pid]["estado"] = "usado"

@@ -10,23 +10,27 @@ from mcp import Client, types
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
-from mcpeers.gateway import iol_link
+from mcpeers.gateway import iol_link, state
 from mcpeers.iol.targets import declared, resolve
 
 INFO = types.Implementation(name="iol-gateway", version="0.1.0")
 
 
 class IOLBearer(httpx2.Auth):
+    def __init__(self, username: str | None) -> None:
+        self.username = username
+
     async def async_auth_flow(self, request: httpx2.Request) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
-        request.headers["Authorization"] = f"Bearer {await iol_link.access_token()}"
+        request.headers["Authorization"] = f"Bearer {await iol_link.access_token(self.username)}"
         response = yield request
         if response.status_code == 401:
-            request.headers["Authorization"] = f"Bearer {await iol_link.access_token(force_refresh=True)}"
+            request.headers["Authorization"] = f"Bearer {await iol_link.access_token(self.username, force_refresh=True)}"
             yield request
 
 
 class Upstream:
-    def __init__(self, target: str | None = None) -> None:
+    def __init__(self, target: str | None = None, username: str | None = None) -> None:
+        self.username = username
         self.target = declared(target or os.environ.get("IOL_TARGET"))
         self.kind = "mock" if self.target in ("mock", "mock-http") else resolve(self.target, "mcp").kind
         self.client: Client | None = None
@@ -54,7 +58,7 @@ class Upstream:
             return Client(build(), client_info=INFO)
         if not self.is_live:
             return Client(resolve(self.target, "mcp").url, client_info=INFO)
-        http = create_mcp_http_client(auth=IOLBearer())
+        http = create_mcp_http_client(auth=IOLBearer(self.username))
         return Client(streamable_http_client(resolve(self.target, "mcp").url, http_client=http), client_info=INFO)
 
     async def run(self) -> None:
@@ -90,8 +94,10 @@ class Upstream:
             if self.client is not None:
                 return self.client
             if not self._running:
+                await anyio.sleep(0)
+            if not self._running:
                 raise RuntimeError("La conexión con IOL no está iniciada.")
-            if self.is_live and not iol_link.linked():
+            if self.is_live and not iol_link.linked(self.username):
                 raise iol_link.NotLinked("La cuenta de IOL todavía no está conectada al Gateway.")
             self.error = None
             self._ready = anyio.Event()
@@ -147,3 +153,43 @@ class Upstream:
         if result.is_error:
             raise RuntimeError(text)
         return result.structured_content or json.loads(text)
+
+
+class Pool:
+    def __init__(self, shared: Upstream | None = None) -> None:
+        self.template = shared or Upstream()
+        self.target = self.template.target
+        self.kind = self.template.kind
+        self.is_live = self.template.is_live
+        self.shared = None if self.is_live else self.template
+        self.users: dict[str, Upstream] = {}
+        self.tg: Any = None
+
+    def describe(self) -> str:
+        return self.template.describe()
+
+    async def start(self, tg: Any) -> None:
+        self.tg = tg
+        if self.shared:
+            tg.start_soon(self.shared.run)
+            await anyio.sleep(0)
+            await self.shared.start()
+
+    async def stop(self) -> None:
+        for up in [self.shared, *self.users.values()]:
+            if up:
+                await up.stop()
+
+    def current(self) -> Upstream:
+        if self.shared:
+            return self.shared
+        username = state.CURRENT_USER.get()
+        if not username:
+            raise iol_link.NotLinked("No sé a qué usuario corresponde este pedido: conectá el conector con tu usuario.")
+        up = self.users.get(username)
+        if up is None:
+            if self.tg is None:
+                raise RuntimeError("El Gateway todavía no arrancó.")
+            up = self.users[username] = Upstream(self.target, username)
+            self.tg.start_soon(up.run)
+        return up

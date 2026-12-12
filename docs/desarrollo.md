@@ -96,10 +96,12 @@ sequenceDiagram
     participant I as IOL (login + MCP)
     C->>G: /mcp sin token → 401
     C->>G: /register y /authorize
+    G-->>P: pide elegir un usuario (/oauth/usuario)
+    P->>G: su username
     G-->>P: redirige al login de IOL
     P->>I: usuario, contraseña y modo de acceso
     I-->>G: /oauth/callback con el código
-    G->>I: cambia el código por el token de IOL (lo guarda cifrado)
+    G->>I: cambia el código por el token de IOL (lo guarda cifrado en usuarios/<username>/)
     G-->>C: código del Gateway → token del Gateway
     C->>G: tools con el token del Gateway
     G->>I: tools con el token de IOL (pasando por las reglas)

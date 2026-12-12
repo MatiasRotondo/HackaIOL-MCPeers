@@ -91,7 +91,7 @@ class Skills:
 
     async def evaluar_ahora(self, data: dict[str, Any]) -> list[dict[str, Any]]:
         lines = await loop.evaluate_all(data.get("hoy") or store.today(), True, self.gateway, self.inversiones,
-                                        retries=3, wait=2.0)
+                                        retries=3, wait=2.0, user=data.get("usuario"))
         return [artifact("evaluacion", {"lineas": lines})]
 
     async def generar_vista(self, data: dict[str, Any]) -> list[dict[str, Any]]:

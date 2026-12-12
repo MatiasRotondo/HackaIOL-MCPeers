@@ -1,6 +1,6 @@
 PY := uv run --quiet python
 
-.PHONY: help setup mock probar gateway probar-gateway reloj horario telegram reglas audit pendientes mise mcp-inspector conexion arbitraje arbitraje-demo arbitraje-probe agente agente-stubs inversiones
+.PHONY: help setup mock probar gateway probar-gateway reloj horario telegram reglas audit pendientes mise mcp-inspector conexion arbitraje arbitraje-demo arbitraje-probe agente agente-stubs usuarios desconectar inversiones
 
 help: ## Lista los comandos
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -45,6 +45,12 @@ horario: ## Respeta o ignora el horario de mercado en las reglas (RESPETAR=si|no
 
 telegram: ## Vincula tu chat de Telegram para las aprobaciones (necesita TELEGRAM_BOT_TOKEN en .env)
 	set -a; [ -f .env ] && . ./.env; set +a; $(PY) -m mcpeers.gateway.cli telegram
+
+usuarios: ## Lista los usuarios del Gateway y si tienen su cuenta de IOL conectada
+	$(PY) -m mcpeers.gateway.cli usuarios
+
+desconectar: ## Desconecta a un usuario de IOL (USUARIO=<username>) para que pueda volver a conectar
+	$(PY) -m mcpeers.gateway.cli desconectar $(USUARIO)
 
 reglas: ## Muestra los parámetros y las reglas Cedar
 	$(PY) -m mcpeers.gateway.cli reglas

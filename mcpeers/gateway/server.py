@@ -14,7 +14,7 @@ from mcp.server.lowlevel import Server
 
 from mcpeers.gateway import agent_link, audit, cards, context, iol_link, mandates, notify, policy, requests, state, ui
 from mcpeers.gateway.approval import Asker, Unavailable
-from mcpeers.gateway.upstream import Upstream
+from mcpeers.gateway.upstream import Pool, Upstream
 
 HIDDEN = {"accept_ddjj", "update_access_mode"}
 IOL_UI = "ui://iol/"
@@ -117,7 +117,8 @@ AGENT = "agente-inversiones"
 _OBJ = {"type": "object"}
 AGENT_TOOLS = [
     types.Tool(name="pedir_firma", description="Solo para el agente: le pide a la persona que firme una estrategia.",
-               input_schema={**_OBJ, "properties": {"pedido": {"type": "string"}, "estrategia": {"type": "object"}},
+               input_schema={**_OBJ, "properties": {"pedido": {"type": "string"}, "estrategia": {"type": "object"},
+                                                     "usuario": {"type": "string"}},
                              "required": ["pedido", "estrategia"]}),
     types.Tool(name="mandatos_vigentes", description="Solo para el agente: los mandatos firmados y vigentes.",
                input_schema={**_OBJ, "properties": {}}),
@@ -183,6 +184,14 @@ def principal(ctx: Any, params: Any, secured: bool = False) -> str:
     return (meta.get("io.modelcontextprotocol/clientInfo") or {}).get("name", "cliente")
 
 
+def username_of(ctx: Any) -> str | None:
+    if is_agent(ctx):
+        headers = getattr(getattr(ctx, "request", None), "headers", None)
+        return state.clean_username(headers.get("x-usuario", "")) if headers is not None else None
+    token = token_of(ctx)
+    return state.clean_username(getattr(token, "subject", None) or "") if token is not None else None
+
+
 def ars(x: Any) -> str:
     return "$" + f"{float(x):,.0f}".replace(",", ".")
 
@@ -217,7 +226,11 @@ def screen_validation(result: types.CallToolResult) -> types.CallToolResult | No
 
 class Gateway:
     def __init__(self, upstream: Upstream | None = None) -> None:
-        self.upstream = upstream or Upstream()
+        self.pool = Pool(upstream)
+
+    @property
+    def upstream(self) -> Upstream:
+        return self.pool.current()
 
     async def decide(self, tool: str, args: dict[str, Any], who: str, mandate: dict[str, Any] | None = None
                      ) -> tuple[policy.Decision, dict[str, Any]]:
@@ -227,7 +240,7 @@ class Gateway:
         except Exception as exc:
             return policy.Decision("deny", detail=f"No pude calcular el contexto de la regla: {exc}"), {}
         decision = policy.evaluate(who, tool, ctx)
-        if self.upstream.kind == "real" and policy.action_of(tool) in ("order", "operate"):
+        if self.pool.kind == "real" and policy.action_of(tool) in ("order", "operate"):
             if os.environ.get("IOL_LIVE") != "1":
                 decision = policy.Decision("deny", detail="[cuenta_real] Operar contra IOL está desactivado en este "
                                                           "Gateway: hace falta IOL_LIVE=1.")
@@ -285,6 +298,11 @@ class Gateway:
         record = requests.resolve(pid, answer, None, channel)
         if answer != "aprobar":
             return text(f"🛑 Pedido {pid}: la persona lo rechazó. No se ejecutó nada.", {"pedido": pid}, True)
+        with state.as_user(state.CURRENT_USER.get() or record.get("usuario")):
+            return await self.run_approved(pid, tool, args, who, record)
+
+    async def run_approved(self, pid: str, tool: str, args: dict[str, Any], who: str,
+                           record: dict[str, Any]) -> types.CallToolResult:
         mandate = mandates.get(record["mandato"]) if record.get("mandato") else None
         decision, ctx = await self.decide(tool, args, who, mandate)
         if decision.action != "allow":
@@ -297,7 +315,8 @@ class Gateway:
         before = set(mandates.pending_signatures())
         try:
             task = await agent_link.send("interpretar_estrategia", {"pedido": pedido, "hoy": state.now().date().isoformat(),
-                                                                    "anterior": None, "correccion": None})
+                                                                    "anterior": None, "correccion": None,
+                                                                    "usuario": state.CURRENT_USER.get()})
         except agent_link.AgentUnavailable as exc:
             return text(f"🔌 {exc}", error=True)
         if not agent_link.completed(task):
@@ -349,16 +368,19 @@ class Gateway:
 
     async def agent(self, name: str, args: dict[str, Any]) -> types.CallToolResult:
         if name == "pedir_firma":
+            owner = state.clean_username(str(args.get("usuario") or ""))
+            if owner is None and self.pool.is_live:
+                return text("Falta el usuario de la persona que pidió la estrategia.", error=True)
             try:
-                fid = mandates.request_signature(str(args.get("pedido", "")), args.get("estrategia"), AGENT)
+                fid = mandates.request_signature(str(args.get("pedido", "")), args.get("estrategia"), AGENT, owner)
             except ValueError as exc:
                 return text(str(exc), error=True)
             await notify.signature(fid)
             return as_json({"firma_id": fid})
         if name == "mandatos_vigentes":
             items = mandates.active(state.now().date())
-            return as_json({"mandatos": [{k: m[k] for k in ("mandato_id", "estrategia", "huella", "autonoma", "vence",
-                                                            "firmado")} for m in items]})
+            return as_json({"mandatos": [{k: m.get(k) for k in ("mandato_id", "usuario", "estrategia", "huella",
+                                                                "autonoma", "vence", "firmado")} for m in items]})
         if name == "avisar":
             mandates.add_notice(str(args.get("mandato_id", "")), [str(r) for r in args.get("razones", [])])
             await notify.notice(str(args.get("mandato_id", "")), [str(r) for r in args.get("razones", [])])
@@ -370,6 +392,11 @@ class Gateway:
         mandate = mandates.get(mid)
         if not mandate or mandate["estado"] != "activo":
             return as_json({"resultado": "bloqueada", "detalle": f"No hay un mandato activo {mid}.", "pedido": None})
+        with state.as_user(mandate.get("usuario")):
+            return await self.strategy_order_for(mid, mandate, order, reasons)
+
+    async def strategy_order_for(self, mid: str, mandate: dict[str, Any], order: dict[str, Any],
+                                 reasons: list[str]) -> types.CallToolResult:
         order = {k: v for k, v in order.items() if v is not None}
         decision, ctx = await self.decide("place_order", order, AGENT, mandate)
         if decision.action == "deny":
@@ -409,12 +436,13 @@ class Gateway:
             return text(f"⏸️ Pausé {len(done)} estrategias: {', '.join(done) or 'ninguna estaba activa'}.")
         if name == "evaluar_estrategias":
             try:
-                task = await agent_link.send("evaluar_ahora", {"hoy": state.now().date().isoformat()})
+                task = await agent_link.send("evaluar_ahora", {"hoy": state.now().date().isoformat(),
+                                                               "usuario": state.CURRENT_USER.get()})
             except agent_link.AgentUnavailable as exc:
                 return text(f"🔌 {exc}", error=True)
             lines = (agent_link.artifact(task, "evaluacion") or {}).get("lineas") or [agent_link.status_text(task)]
             return text("El agente evaluó las estrategias:\n" + "\n".join(f"• {x}" for x in lines))
-        return as_json({**audit.verify(), "ultimas": audit.entries()[-8:]})
+        return as_json({**audit.verify(), "ultimas": [e for e in audit.entries() if state.visible(e)][-8:]})
 
 
 def build(upstream: Upstream | None = None) -> Server[Any]:
@@ -428,27 +456,37 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
     @asynccontextmanager
     async def lifespan(_server: Any) -> AsyncGenerator[dict[str, Any]]:
         async with anyio.create_task_group() as tg:
-            tg.start_soon(gw.upstream.run)
-            await anyio.sleep(0)
-            await gw.upstream.start()
+            await gw.pool.start(tg)
             tg.start_soon(notify.poll, settle_from_channel)
             try:
                 yield {"gateway": gw}
             finally:
                 tg.cancel_scope.cancel()
-                await gw.upstream.stop()
+                await gw.pool.stop()
 
     async def on_list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
+        with state.as_user(username_of(ctx)):
+            return await list_tools(ctx, params)
+
+    async def list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
         try:
             tools = [mark_ui(t) for t in await gw.upstream.tools() if t.name not in HIDDEN]
         except iol_link.NotLinked:
             tools = []
-        extra = AGENT_TOOLS if principal(ctx, params, gw.upstream.is_live) == AGENT else []
+        extra = AGENT_TOOLS if principal(ctx, params, gw.pool.is_live) == AGENT else []
         return types.ListToolsResult(tools=tools + OWN_TOOLS + APP_TOOLS + extra)
 
     async def on_call_tool(ctx: Any, params: types.CallToolRequestParams) -> Any:
+        user = username_of(ctx)
+        who = principal(ctx, params, gw.pool.is_live)
+        if gw.pool.is_live and who != AGENT and user is None:
+            return text("🛑 No sé qué usuario sos: reconectá el conector del Gateway e ingresá tu usuario.", error=True)
+        with state.as_user(user):
+            return await call_tool(ctx, params, who)
+
+    async def call_tool(ctx: Any, params: types.CallToolRequestParams, who: str) -> Any:
         name, args = params.name, dict(params.arguments or {})
-        who, asker = principal(ctx, params, gw.upstream.is_live), Asker(ctx, params)
+        asker = Asker(ctx, params)
         if name in AGENT_NAMES:
             if who != AGENT:
                 return text(f"🛑 {name} es solo para el agente de inversiones.", error=True)
@@ -474,6 +512,10 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
         return result
 
     async def on_list_resources(ctx: Any, params: Any) -> types.ListResourcesResult:
+        with state.as_user(username_of(ctx)):
+            return await list_resources()
+
+    async def list_resources() -> types.ListResourcesResult:
         try:
             items = [r for r in await gw.upstream.resources() if str(r.uri).startswith(IOL_UI)]
         except iol_link.NotLinked:
@@ -485,7 +527,8 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
             return ui.read()
         if not str(params.uri).startswith(IOL_UI):
             raise ValueError(f"El Gateway no expone el recurso {params.uri}")
-        return await gw.upstream.read_resource(str(params.uri))
+        with state.as_user(username_of(ctx)):
+            return await gw.upstream.read_resource(str(params.uri))
 
     server = Server("iol-gateway", version="0.1.0", instructions=INSTRUCTIONS, lifespan=lifespan,
                     on_list_tools=on_list_tools, on_call_tool=on_call_tool,
@@ -531,7 +574,8 @@ def oauth_settings(upstream: Upstream) -> dict[str, Any]:
                                  client_registration_options=ClientRegistrationOptions(enabled=True),
                                  revocation_options=RevocationOptions(enabled=True)),
             "auth_server_provider": provider, "token_verifier": AgentAwareVerifier(provider),
-            "custom_starlette_routes": [Route("/oauth/callback", provider.callback)]}
+            "custom_starlette_routes": [Route("/oauth/callback", provider.callback),
+                                        Route("/oauth/usuario", provider.username, methods=["GET", "POST"])]}
 
 
 def main(argv: list[str]) -> None:

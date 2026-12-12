@@ -33,8 +33,8 @@ A2A 1.0 sobre JSON-RPC, en `http://<host>:8768/`.
 
 | Skill | `data` de entrada | Artifact de salida |
 |---|---|---|
-| `interpretar_estrategia` | `{"pedido": str, "hoy": "AAAA-MM-DD", "anterior": estrategia \| null, "correccion": str \| null}` | `estrategia`: una estrategia válida según el schema del punto 3 |
-| `evaluar_ahora` | `{"hoy": "AAAA-MM-DD"}` | `evaluacion`: `{"lineas": [str]}`, qué evaluó y qué pidió |
+| `interpretar_estrategia` | `{"usuario": str, "pedido": str, "hoy": "AAAA-MM-DD", "anterior": estrategia \| null, "correccion": str \| null}` | `estrategia`: una estrategia válida según el schema del punto 3 |
+| `evaluar_ahora` | `{"hoy": "AAAA-MM-DD", "usuario": str \| null}` (con `usuario` evalúa solo los mandatos de esa persona) | `evaluacion`: `{"lineas": [str]}`, qué evaluó y qué pidió |
 | `generar_vista` (etapa 2) | `{"pedido": str}` | `a2ui`: lista de mensajes A2UI con el catálogo que define el Gateway |
 
 ## 2. El Gateway expone al agente (MCP)
@@ -43,10 +43,12 @@ URL interna `http://gateway:8766/mcp` (en local `http://127.0.0.1:8766/mcp`), he
 
 | Tool | Entrada | Salida |
 |---|---|---|
-| `pedir_firma` | `{"pedido": str, "estrategia": estrategia}` | `{"firma_id": str}`. La persona ve la tarjeta en Claude y firma o rechaza |
-| `mandatos_vigentes` | `{}` | `{"mandatos": [{"mandato_id", "estrategia", "huella", "autonoma", "vence", "firmado"}]}`. Solo los firmados y no vencidos |
+| `pedir_firma` | `{"pedido": str, "estrategia": estrategia, "usuario": str}` (el `usuario` que vino en `interpretar_estrategia`) | `{"firma_id": str}`. La persona ve la tarjeta en Claude y firma o rechaza |
+| `mandatos_vigentes` | `{}` | `{"mandatos": [{"mandato_id", "usuario", "estrategia", "huella", "autonoma", "vence", "firmado"}]}`. Solo los firmados y no vencidos |
 | `orden_de_estrategia` | `{"mandato_id": str, "orden": {"asset", "market", "side", "type", "settlement_term", "quantity" o "amount", "limit_price"}, "razones": [str]}` | `{"resultado": "ejecutada" \| "pendiente" \| "bloqueada", "detalle": str, "pedido": str \| null}` |
 | `avisar` | `{"mandato_id": str, "razones": [str]}` | `{"ok": true}` |
+
+**Usuarios.** Cada persona tiene un `username` (lo elige al conectar el conector) y su propia conexión con IOL. Los mandatos, firmas, pedidos y avisos guardan el `usuario`. Para leer datos de IOL en nombre de un mandato, el agente manda el header `X-Usuario: <username del mandato>` junto con su Bearer; `orden_de_estrategia` y `avisar` usan el dueño del mandato, sin header. Sin `X-Usuario`, el Gateway no sabe a qué cuenta de IOL ir y responde que no está conectada.
 
 `orden_de_estrategia` valida la orden contra **la copia firmada** del mandato (no contra lo que diga el agente) y contra las reglas Cedar.
 

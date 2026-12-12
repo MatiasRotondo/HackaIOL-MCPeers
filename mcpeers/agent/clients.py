@@ -50,20 +50,22 @@ class Remote:
         self.name = name
 
     @asynccontextmanager
-    async def session(self) -> AsyncIterator[Client]:
-        headers = {"Authorization": f"Bearer {self.token}"} if self.token else None
-        http = create_mcp_http_client(headers=headers)
+    async def session(self, user: str | None = None) -> AsyncIterator[Client]:
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        if user:
+            headers["X-Usuario"] = user
+        http = create_mcp_http_client(headers=headers or None)
         async with http:
             async with Client(streamable_http_client(self.url, http_client=http)) as client:
                 yield client
 
     async def call(self, tool: str, args: dict[str, Any] | None = None, *, retries: int = 0,
-                   wait: float = 5.0) -> Any:
+                   wait: float = 5.0, user: str | None = None) -> Any:
         body = {k: v for k, v in (args or {}).items() if v is not None}
         attempt = 0
         while True:
             try:
-                async with self.session() as client:
+                async with self.session(user) as client:
                     return parse(tool, await client.call_tool(tool, body))
             except NotLinked:
                 if attempt >= retries:

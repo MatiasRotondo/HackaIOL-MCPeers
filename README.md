@@ -158,6 +158,17 @@ uv run python -m pytest tests/test_agent.py                              # tests
 
 La primera llamada devuelve la tarjeta con los skills; la segunda, una `Task` en `TASK_STATE_COMPLETED` con lo que evaluó; sin el header `Authorization`, un error JSON-RPC. En la terminal del agente aparece una línea por cada estrategia evaluada. `interpretar_estrategia` necesita `ANTHROPIC_API_KEY` y `generar_vista` todavía devuelve `TASK_STATE_FAILED` ("todavía no", etapa 2).
 
+## Varias personas en un mismo Gateway
+
+Cada persona tiene su **usuario** (`username`): al conectar el conector en Claude Desktop, el Gateway le pide que elija uno (de 3 a 32 caracteres: minúsculas, números, guion y guion bajo) y después la manda al login de IOL. Su conexión con IOL queda separada de la de las demás, y sus estrategias, mandatos, aprobaciones y audit llevan su usuario: cada persona solo ve y opera lo suyo.
+
+```bash
+make usuarios                        # lista los usuarios y si tienen IOL conectado
+make desconectar USUARIO=ana         # libera un usuario para que vuelva a conectarse
+```
+
+Un usuario ya conectado no se puede volver a tomar: si alguien necesita reconectarse con el mismo nombre, hay que desconectarlo primero. El agente sirve a todos los usuarios y lee los datos de cada mandato con la cuenta de su dueño.
+
 ## Las reglas
 
 Viven en [`mcpeers/gateway/reglas.cedar`](mcpeers/gateway/reglas.cedar). Cada una tiene un `@id` y un `@reason`, que es lo que te explica el asistente. Si algo falla al evaluarlas, la respuesta es *deny*.
@@ -185,10 +196,12 @@ sequenceDiagram
     participant I as IOL (login + MCP)
     C->>G: /mcp sin token → 401
     C->>G: se registra y pide autorización
+    G-->>P: te pide elegir tu usuario
+    P->>G: elige su username
     G-->>P: te manda al login de IOL
     P->>I: usuario, contraseña y modo de acceso
     I-->>G: vuelve con el código
-    G->>I: lo cambia por el token de IOL (queda cifrado en el Gateway)
+    G->>I: lo cambia por el token de IOL (queda cifrado en el Gateway, en la carpeta de tu usuario)
     G-->>C: le da su propio token
     C->>G: tools, con el token del Gateway
     G->>I: tools, con el token de IOL, después de pasar por las reglas

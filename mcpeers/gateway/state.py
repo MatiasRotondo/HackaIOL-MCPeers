@@ -4,18 +4,55 @@ import datetime as dt
 import fcntl
 import json
 import os
+import re
+from contextvars import ContextVar
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("America/Argentina/Buenos_Aires")
+USERNAME = re.compile(r"^[a-z0-9][a-z0-9_-]{2,31}$")
+CURRENT_USER: ContextVar[str | None] = ContextVar("current_user", default=None)
 
 
 def folder() -> Path:
     path = Path(os.environ.get("GATEWAY_STATE") or Path(__file__).resolve().parents[2] / "state")
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def clean_username(raw: str) -> str | None:
+    name = (raw or "").strip().lower()
+    return name if USERNAME.match(name) else None
+
+
+@contextmanager
+def as_user(username: str | None) -> Iterator[None]:
+    token = CURRENT_USER.set(username)
+    try:
+        yield
+    finally:
+        CURRENT_USER.reset(token)
+
+
+def visible(record: dict[str, Any]) -> bool:
+    user = CURRENT_USER.get()
+    return user is None or record.get("usuario") == user
+
+
+def user_folder(username: str) -> Path:
+    name = clean_username(username)
+    if name is None:
+        raise ValueError("username inválido")
+    path = folder() / "usuarios" / name
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return path
+
+
+def users() -> list[str]:
+    base = folder() / "usuarios"
+    return sorted(p.name for p in base.iterdir() if p.is_dir()) if base.exists() else []
 
 
 @contextmanager

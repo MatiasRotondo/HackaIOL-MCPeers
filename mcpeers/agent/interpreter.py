@@ -59,5 +59,6 @@ async def interpret(data: dict[str, Any], gateway: clients.Remote, inversiones: 
     verdict = await inversiones.call("validar_estrategia", {"estrategia": strategy})
     if not verdict.get("valida"):
         raise ValueError("estrategia inválida: " + "; ".join(verdict.get("errores", [])))
-    signing = await gateway.call("pedir_firma", {"pedido": data["pedido"], "estrategia": strategy}, retries=retries)
+    signing = await gateway.call("pedir_firma", {"pedido": data["pedido"], "estrategia": strategy,
+                                                       "usuario": data.get("usuario")}, retries=retries)
     return {"estrategia": strategy, "descripcion": verdict.get("descripcion", []), "firma_id": signing.get("firma_id")}

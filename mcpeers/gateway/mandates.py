@@ -24,27 +24,27 @@ def _update(name: str, change: Any) -> Any:
     return result
 
 
-def request_signature(pedido: str, estrategia: dict[str, Any], principal: str) -> str:
+def request_signature(pedido: str, estrategia: dict[str, Any], principal: str, usuario: str | None = None) -> str:
     errors = st.validate(estrategia)
     if errors:
         raise ValueError("Estrategia inválida: " + "; ".join(errors))
     fid = "f-" + secrets.token_hex(3)
     record = {"firma_id": fid, "pedido": pedido, "estrategia": estrategia, "huella": st.digest(estrategia),
-              "descripcion": st.describe(estrategia), "principal": principal, "estado": "pendiente",
+              "descripcion": st.describe(estrategia), "principal": principal, "usuario": usuario, "estado": "pendiente",
               "codigo": secrets.token_urlsafe(16), "creado": state.now().isoformat(timespec="seconds")}
     _update(SIGNATURES, lambda d: d.__setitem__(fid, record))
-    audit.record("firma_pedida", firma=fid, huella=record["huella"], principal=principal)
+    audit.record("firma_pedida", firma=fid, huella=record["huella"], principal=principal, usuario=usuario)
     return fid
 
 
 def pending_signatures() -> dict[str, dict[str, Any]]:
-    return {k: v for k, v in state.read(SIGNATURES, {}).items() if v["estado"] == "pendiente"}
+    return {k: v for k, v in state.read(SIGNATURES, {}).items() if v["estado"] == "pendiente" and state.visible(v)}
 
 
 def resolve_signature(fid: str, decision: str, code: str | None, channel: str) -> dict[str, Any] | None:
     def change(data: dict[str, Any]) -> dict[str, Any]:
         record = data.get(fid)
-        if not record or record["estado"] != "pendiente":
+        if not record or record["estado"] != "pendiente" or not state.visible(record):
             raise KeyError(f"No hay una estrategia esperando firma con id {fid}.")
         if code is not None and not secrets.compare_digest(code, record["codigo"]):
             raise KeyError("El código de firma no es válido.")
@@ -59,14 +59,16 @@ def resolve_signature(fid: str, decision: str, code: str | None, channel: str) -
     mid = "m-" + secrets.token_hex(3)
     mandate = {"mandato_id": mid, "firma_id": fid, "pedido": record["pedido"], "estrategia": record["estrategia"],
                "huella": record["huella"], "autonoma": bool(record["estrategia"]["mandato"]["autonoma"]),
-               "vence": record["estrategia"]["mandato"]["vence"], "firmado": record["resuelto"], "estado": "activo"}
+               "vence": record["estrategia"]["mandato"]["vence"], "firmado": record["resuelto"], "estado": "activo",
+               "usuario": record.get("usuario")}
     _update(MANDATES, lambda d: d.__setitem__(mid, mandate))
-    audit.record("mandato_firmado", mandato=mid, huella=mandate["huella"], autonoma=mandate["autonoma"], canal=channel)
+    audit.record("mandato_firmado", mandato=mid, huella=mandate["huella"], autonoma=mandate["autonoma"], canal=channel,
+                 usuario=mandate["usuario"])
     return mandate
 
 
 def all_() -> dict[str, dict[str, Any]]:
-    return state.read(MANDATES, {})
+    return {k: v for k, v in state.read(MANDATES, {}).items() if state.visible(v)}
 
 
 def get(mid: str) -> dict[str, Any] | None:
@@ -86,7 +88,7 @@ def active(today: dt.date) -> list[dict[str, Any]]:
 
 def pause(ids: list[str]) -> list[str]:
     def change(data: dict[str, Any]) -> list[str]:
-        done = [i for i in ids if i in data and data[i]["estado"] == "activo"]
+        done = [i for i in ids if i in data and data[i]["estado"] == "activo" and state.visible(data[i])]
         for i in done:
             data[i]["estado"] = "pausado"
         return done
@@ -112,15 +114,16 @@ def context(mandate: dict[str, Any] | None, args: dict[str, Any], today: dt.date
 
 def add_notice(mid: str, razones: list[str]) -> None:
     key = secrets.token_hex(3)
-    record = {"mandato_id": mid, "razones": razones, "creado": state.now().isoformat(timespec="seconds")}
+    owner = (get(mid) or {}).get("usuario")
+    record = {"mandato_id": mid, "razones": razones, "usuario": owner,
+              "creado": state.now().isoformat(timespec="seconds")}
     _update(NOTICES, lambda d: d.__setitem__(key, record))
-    audit.record("aviso", mandato=mid, razones=razones)
+    audit.record("aviso", mandato=mid, razones=razones, usuario=owner)
 
 
 def take_notices() -> list[dict[str, Any]]:
     def change(data: dict[str, Any]) -> list[dict[str, Any]]:
-        items = list(data.values())
-        data.clear()
-        return items
+        keys = [k for k, v in data.items() if state.visible(v)]
+        return [data.pop(k) for k in keys]
 
     return _update(NOTICES, change)

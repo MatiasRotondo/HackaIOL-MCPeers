@@ -37,6 +37,21 @@ def main(argv: list[str]) -> None:
     elif cmd == "horario":
         on = (argv[1] if len(argv) > 1 else "si").strip().lower() not in ("no", "off", "0", "false")
         print(f"respetar_horario = {policy.set_param('respetar_horario', on)['respetar_horario']}")
+    elif cmd == "usuarios":
+        from mcpeers.gateway import iol_link
+
+        conectados = set(iol_link.linked_users())
+        for name in state.users():
+            print(f"{name}  {'conectado a IOL' if name in conectados else 'sin conexión'}")
+    elif cmd == "desconectar":
+        from mcpeers.gateway import iol_link
+
+        name = state.clean_username(argv[1] if len(argv) > 1 else "")
+        if name is None:
+            sys.exit("Uso: desconectar <usuario>")
+        iol_link.unlink(name)
+        audit.record("usuario_desconectado", usuario=name)
+        print(f"Desconecté a {name}: tiene que volver a conectar el conector.")
     elif cmd == "telegram":
         from mcpeers.gateway import notify
 

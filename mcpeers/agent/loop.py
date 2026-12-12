@@ -14,11 +14,13 @@ def log(message: str) -> None:
     print(f"[agente] {message}", file=sys.stderr, flush=True)
 
 
-async def gather(gateway: clients.Remote, calls: list[dict[str, Any]], retries: int, wait: float) -> dict[str, Any]:
+async def gather(gateway: clients.Remote, calls: list[dict[str, Any]], retries: int, wait: float,
+                 user: str | None = None) -> dict[str, Any]:
     data: dict[str, Any] = {}
     for call in calls:
         args = call.get("args") or {}
-        data[clients.data_key(call["tool"], args)] = await gateway.call(call["tool"], args, retries=retries, wait=wait)
+        data[clients.data_key(call["tool"], args)] = await gateway.call(call["tool"], args, retries=retries, wait=wait,
+                                                                                   user=user)
     return data
 
 
@@ -27,7 +29,7 @@ async def evaluate_mandate(mandate: dict[str, Any], today: str, gateway: clients
     strategy = mandate["estrategia"]
     name = strategy.get("nombre", mandate["mandato_id"])
     needed = await inversiones.call("datos_necesarios", {"estrategia": strategy, "hoy": today})
-    data = await gather(gateway, needed.get("llamadas", []), retries, wait)
+    data = await gather(gateway, needed.get("llamadas", []), retries, wait, mandate.get("usuario"))
     verdict = await inversiones.call("evaluar_estrategia", {"estrategia": strategy, "datos": data, "hoy": today})
     reasons = verdict.get("razones", [])
     if not verdict.get("dispara"):
@@ -42,11 +44,13 @@ async def evaluate_mandate(mandate: dict[str, Any], today: str, gateway: clients
 
 
 async def evaluate_all(today: str, force: bool, gateway: clients.Remote, inversiones: clients.Remote,
-                       retries: int = 0, wait: float = 5.0) -> list[str]:
+                       retries: int = 0, wait: float = 5.0, user: str | None = None) -> list[str]:
     async with LOCK:
         listing = await gateway.call("mandatos_vigentes", {}, retries=retries, wait=wait)
         lines: list[str] = []
         for mandate in listing.get("mandatos", []):
+            if user and mandate.get("usuario") != user:
+                continue
             if not force and store.evaluated_on(mandate, today):
                 continue
             try:

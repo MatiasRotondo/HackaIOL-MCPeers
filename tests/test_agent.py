@@ -18,8 +18,9 @@ class Stub:
         self.responses = responses
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
-    async def call(self, tool: str, args: dict[str, Any] | None = None, **_: Any) -> Any:
+    async def call(self, tool: str, args: dict[str, Any] | None = None, user: str | None = None, **_: Any) -> Any:
         self.calls.append((tool, args or {}))
+        self.users = [*getattr(self, "users", []), (tool, user)]
         value = self.responses[tool]
         if isinstance(value, Exception):
             raise value
@@ -54,11 +55,24 @@ class TestLoop(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((len(first), len(second), len(forced)), (1, 0, 1))
         self.assertEqual([c[0] for c in gw.calls].count("orden_de_estrategia"), 2)
 
-    async def test_not_autonomous_only_warns(self) -> None:
+    async def test_without_order_it_only_warns(self) -> None:
         gw = Stub({"mandatos_vigentes": {"mandatos": [mandate(False)]}, "get_balance": {}, "avisar": {"ok": True}})
-        await loop.evaluate_all("2026-12-14", False, gw, inversiones(True))
+        inv = inversiones(True)
+        inv.responses["evaluar_estrategia"] = {"dispara": True, "razones": ["r"], "orden": None, "nota": ""}
+        await loop.evaluate_all("2026-12-14", False, gw, inv)
         self.assertIn("avisar", [c[0] for c in gw.calls])
         self.assertNotIn("orden_de_estrategia", [c[0] for c in gw.calls])
+
+    async def test_reads_go_with_the_owner_of_each_mandate(self) -> None:
+        mine = {**mandate(True), "mandato_id": "m1", "usuario": "ana"}
+        theirs = {**mandate(True), "mandato_id": "m2", "usuario": "beto"}
+        gw = Stub({"mandatos_vigentes": {"mandatos": [mine, theirs]}, "get_balance": {},
+                   "orden_de_estrategia": {"resultado": "ejecutada"}})
+        await loop.evaluate_all("2026-12-14", False, gw, inversiones(True))
+        self.assertEqual([u for t, u in gw.users if t == "get_balance"], ["ana", "beto"])
+        gw.users, gw.calls = [], []
+        await loop.evaluate_all("2026-12-14", True, gw, inversiones(True), user="beto")
+        self.assertEqual([u for t, u in gw.users if t == "get_balance"], ["beto"])
 
     async def test_failure_is_not_marked_and_retried(self) -> None:
         gw = Stub({"mandatos_vigentes": {"mandatos": [mandate(True)]}, "get_balance": clients.ToolError("get_balance", "x")})

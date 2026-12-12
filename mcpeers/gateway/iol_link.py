@@ -41,21 +41,25 @@ def _key() -> bytes | None:
     return bytes.fromhex(raw) if raw else None
 
 
-def _save_tokens(tokens: dict[str, Any]) -> None:
+def _tokens_path(username: str) -> Any:
+    return state.user_folder(username) / TOKENS
+
+
+def _save_tokens(username: str, tokens: dict[str, Any]) -> None:
     data = json.dumps(tokens).encode()
     key = _key()
     if key:
         nonce = secrets.token_bytes(12)
         data = b"v1" + nonce + AESGCM(key).encrypt(nonce, data, None)
-    path = state.folder() / TOKENS
+    path = _tokens_path(username)
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(data)
     os.chmod(tmp, 0o600)
     tmp.replace(path)
 
 
-def _load_tokens() -> dict[str, Any] | None:
-    path = state.folder() / TOKENS
+def _load_tokens(username: str) -> dict[str, Any] | None:
+    path = _tokens_path(username)
     if not path.exists():
         return None
     data = path.read_bytes()
@@ -67,11 +71,17 @@ def _load_tokens() -> dict[str, Any] | None:
     return json.loads(data)
 
 
-def linked() -> bool:
+def linked(username: str | None) -> bool:
+    if not username:
+        return False
     try:
-        return _load_tokens() is not None
+        return _load_tokens(username) is not None
     except Exception:
         return False
+
+
+def linked_users() -> list[str]:
+    return [u for u in state.users() if linked(u)]
 
 
 async def _metadata(http: httpx.AsyncClient) -> dict[str, Any]:
@@ -94,7 +104,7 @@ async def _client_id(http: httpx.AsyncClient, meta: dict[str, Any]) -> str:
     return client_id
 
 
-async def authorize_url(flow: str) -> str:
+async def authorize_url(flow: str, username: str) -> str:
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     async with httpx.AsyncClient(timeout=20) as http:
@@ -102,7 +112,7 @@ async def authorize_url(flow: str) -> str:
         client_id = await _client_id(http, meta)
     with state.locked():
         flows = {k: v for k, v in state.read(FLOWS, {}).items() if v["created"] > time.time() - FLOW_TTL}
-        flows[flow] = {"verifier": verifier, "created": time.time()}
+        flows[flow] = {"verifier": verifier, "created": time.time(), "username": username}
         state.write(FLOWS, flows)
     query = {"response_type": "code", "client_id": client_id, "redirect_uri": callback_url(), "state": flow,
              "code_challenge": challenge, "code_challenge_method": "S256", "resource": iol_url()}
@@ -118,7 +128,7 @@ async def _token_request(http: httpx.AsyncClient, meta: dict[str, Any], form: di
             "expires_at": time.time() + float(body.get("expires_in") or 3600), "scope": body.get("scope")}
 
 
-async def complete(code: str, flow: str) -> None:
+async def complete(code: str, flow: str) -> str:
     with state.locked():
         flows = state.read(FLOWS, {})
         pending = flows.pop(flow, None)
@@ -130,11 +140,12 @@ async def complete(code: str, flow: str) -> None:
         tokens = await _token_request(http, meta, {
             "grant_type": "authorization_code", "code": code, "redirect_uri": callback_url(),
             "client_id": await _client_id(http, meta), "code_verifier": pending["verifier"], "resource": iol_url()})
-    _save_tokens(tokens)
+    _save_tokens(pending["username"], tokens)
+    return pending["username"]
 
 
-async def access_token(force_refresh: bool = False) -> str:
-    tokens = _load_tokens()
+async def access_token(username: str, force_refresh: bool = False) -> str:
+    tokens = _load_tokens(username)
     if not tokens:
         raise NotLinked("La cuenta de IOL todavía no está conectada al Gateway.")
     if force_refresh or tokens["expires_at"] < time.time() + 60:
@@ -146,9 +157,9 @@ async def access_token(force_refresh: bool = False) -> str:
                 "grant_type": "refresh_token", "refresh_token": tokens["refresh_token"],
                 "client_id": await _client_id(http, meta), "resource": iol_url()})
         tokens = {**fresh, "refresh_token": fresh["refresh_token"] or tokens["refresh_token"]}
-        _save_tokens(tokens)
+        _save_tokens(username, tokens)
     return tokens["access_token"]
 
 
-def unlink() -> None:
-    (state.folder() / TOKENS).unlink(missing_ok=True)
+def unlink(username: str) -> None:
+    _tokens_path(username).unlink(missing_ok=True)
