@@ -6,6 +6,8 @@ from typing import Any
 
 from mcp import types
 
+from mcpeers.a2ui import Surface
+
 EXTENSION = "io.modelcontextprotocol/ui"
 MIME = "text/html;profile=mcp-app"
 HTML = (Path(__file__).parent / "tarjeta.html").read_text(encoding="utf-8")
@@ -18,49 +20,6 @@ STANDARD = {"Column", "Row", "Card", "Text", "Divider", "Button"}
 CUSTOM = {"Metric", "Table", "Badge", "Chart"}
 VIEW_KINDS = (STANDARD | CUSTOM) - {"Button"}
 MAX_COMPONENTS = 120
-
-
-class Surface:
-    def __init__(self) -> None:
-        self.components: list[dict[str, Any]] = []
-
-    def add(self, kind: str, **props: Any) -> str:
-        cid = f"c{len(self.components)}"
-        self.components.append({"id": cid, "component": {kind: props}})
-        return cid
-
-    def text(self, value: Any, hint: str = "body") -> str:
-        return self.add("Text", text={"literalString": str(value)}, usageHint=hint)
-
-    def column(self, *children: str) -> str:
-        return self.add("Column", children={"explicitList": [c for c in children if c]})
-
-    def row(self, *children: str) -> str:
-        return self.add("Row", children={"explicitList": [c for c in children if c]})
-
-    def card(self, *children: str) -> str:
-        return self.add("Card", child=self.column(*children))
-
-    def divider(self) -> str:
-        return self.add("Divider")
-
-    def badge(self, value: str, tone: str = "neutral") -> str:
-        return self.add("Badge", text=value, tone=tone)
-
-    def metric(self, label: str, value: Any) -> str:
-        return self.add("Metric", label=label, value=str(value))
-
-    def table(self, columns: list[str], rows: list[list[Any]]) -> str:
-        return self.add("Table", columns=columns, rows=[[str(x) for x in r] for r in rows])
-
-    def button(self, label: str, action: str, primary: bool = False, **context: Any) -> str:
-        return self.add("Button", child=self.text(label), primary=primary,
-                        action={"name": action, "context": [{"key": k, "value": {"literalString": str(v)}}
-                                                            for k, v in context.items()]})
-
-    def messages(self, root: str) -> list[dict[str, Any]]:
-        return [{"surfaceUpdate": {"surfaceId": "main", "components": self.components}},
-                {"beginRendering": {"surfaceId": "main", "root": root}}]
 
 
 def resource() -> types.Resource:

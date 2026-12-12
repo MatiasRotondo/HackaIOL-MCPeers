@@ -5,7 +5,7 @@ from typing import Any
 from mcp import types
 
 from mcpeers.gateway import ui
-from mcpeers.gateway.ui import Surface
+from mcpeers.a2ui import Surface
 
 NOTE = "No es asesoramiento financiero (Ley 26.831 / CNV)."
 
