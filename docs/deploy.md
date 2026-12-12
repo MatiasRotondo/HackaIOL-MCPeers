@@ -10,12 +10,16 @@ flowchart LR
     subgraph VPC["VPC propia · entrada solo 443 · salida solo 443 · sin SSH"]
         subgraph EC2["EC2 t4g.small ARM · disco cifrado · IMDSv2"]
             CA["Caddy<br/>TLS Let's Encrypt · rate limit<br/>headers de seguridad"] --> G["IOL Gateway"]
+            G <-- "A2A con token<br/>(red interna)" --> A["Agente de inversiones<br/>sin puertos"]
+            A --> I["MCP de inversiones<br/>sin puertos"]
             W["Worker (opcional)<br/>sin puertos"]
             V[("/data<br/>estado y tokens")]
         end
     end
     G --- V
     G -- "HTTPS + OAuth" --> IOL["IOL (cuenta de prueba)"]
+    G -- "aprobaciones (polling)" --> T["Telegram"]
+    A -- "HTTPS" --> AN["Claude API"]
     EC2 -. "imágenes escaneadas" .- ECR["ECR mcpeers-app / mcpeers-caddy"]
     EC2 -. "secretos cifrados" .- SSM["SSM /mcpeers/*"]
     EC2 -. "logs 7 días" .- CW["CloudWatch /mcpeers/app"]
@@ -32,7 +36,8 @@ flowchart LR
 | **Contenedores** | Sin root (uid 10001), sistema de archivos de solo lectura, sin capabilities, `no-new-privileges`, límites de memoria y procesos |
 | **Instancia** | IMDSv2 con hop limit 1: los contenedores **no** pueden leer las credenciales del rol. Parches de seguridad al arrancar. Recuperación automática si falla el hardware |
 | **Permisos** | El rol solo puede bajar sus dos imágenes, leer `/mcpeers/*` y escribir en su grupo de logs |
-| **Secretos** | SSM Parameter Store cifrado; nunca en el repo, en la imagen ni en el estado de Terraform. `make secreto` los pide por teclado |
+| **Secretos** | SSM Parameter Store cifrado; nunca en el repo, en la imagen ni en el estado de Terraform. `make secreto` los pide por teclado. Cada contenedor recibe solo los suyos: la clave de Anthropic solo el agente, la de Telegram y la de cifrado solo el Gateway |
+| **Agente** | Sin puertos públicos. Su token solo vale en la red interna: el Gateway lo rechaza si el pedido trae `X-Forwarded-For`, y Caddy siempre lo agrega |
 | **Imágenes** | Build en dos etapas y escaneo de vulnerabilidades en cada push a ECR |
 | **Estado de Terraform** | Bucket privado, cifrado, versionado y que solo acepta TLS |
 
@@ -55,7 +60,7 @@ Requisitos: AWS CLI con el perfil `iam-projects`, Terraform 1.10 o más, Docker 
 cd infra
 make bootstrap    # bucket del estado
 make init
-make secrets      # ANTHROPIC_API_KEY, MCP_TOKEN y GATEWAY_SECRET_KEY en SSM
+make secrets      # MCP_TOKEN, GATEWAY_SECRET_KEY, GATEWAY_AGENT_TOKEN y ANTHROPIC_API_KEY en SSM
 make plan         # revisar
 make apply        # crea la infra (~3 min)
 make deploy       # build arm64, push a ECR y arranque
@@ -64,7 +69,7 @@ make url          # URL para Claude Desktop
 
 ## Configuración
 
-Cada valor es un parámetro en `/mcpeers/*` que llega como variable de entorno al Gateway y al worker. Después de cambiar algo, `make deploy`.
+Cada valor es un parámetro en `/mcpeers/*`. Cada contenedor recibe solo las variables que lista en `deploy/docker-compose.yml`: una variable nueva hay que sumarla ahí. Después de cambiar algo, `make deploy`.
 
 ```bash
 make config KEY=IOL_TARGET VALUE=real          # mock | sandbox | real
@@ -75,6 +80,22 @@ make config KEY=WORKER_EVENTS_URL VALUE=https://...   # activa el worker
 ```
 
 **Variables que reciben siempre los contenedores:** `GATEWAY_PUBLIC_URL=https://mcpeers.summifai.net`, `GATEWAY_PUBLIC_HOST`, `GATEWAY_STATE=/data` y `GATEWAY_SECRET_KEY` (para cifrar los tokens guardados). El código solo puede escribir en `/data` y `/tmp`.
+
+## Telegram (aprobaciones)
+
+El Gateway manda las órdenes y firmas pendientes al chat de la persona y lee los botones por polling: no hace falta webhook ni ruta nueva.
+
+1. Crear el bot con @BotFather y poner `TELEGRAM_BOT_TOKEN` en el `.env` de la raíz.
+2. `make telegram` (en la raíz) vincula tu chat con un código y devuelve el `TELEGRAM_CHAT_ID`.
+3. Cargarlos y deployar:
+
+```bash
+make secreto KEY=TELEGRAM_BOT_TOKEN
+make config KEY=TELEGRAM_CHAT_ID VALUE=<id>
+make deploy
+```
+
+Un bot admite un solo lector: con el Gateway deployado, no corras el Gateway local con el mismo token.
 
 ## Pasar a la cuenta de prueba de IOL (OAuth)
 
