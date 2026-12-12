@@ -212,6 +212,21 @@ def describe(p: dict[str, Any]) -> str:
             f"Por qué pide tu OK: {p['motivo']}")
 
 
+def raw_of(result: types.CallToolResult) -> dict[str, Any]:
+    if result.structured_content:
+        return dict(result.structured_content)
+    try:
+        return json.loads(" ".join(c.text for c in result.content if c.type == "text"))
+    except ValueError:
+        return {}
+
+
+def iol_messages(raw: dict[str, Any]) -> str:
+    body = raw.get("result") or raw
+    msgs = [m.get("message") for m in body.get("messages") or [] if isinstance(m, dict) and m.get("message")]
+    return " ".join(msgs) or str(body.get("message") or body.get("status") or "IOL no la aceptó")
+
+
 def screen_validation(result: types.CallToolResult) -> types.CallToolResult | None:
     raw = result.structured_content or {}
     if not raw:
@@ -270,17 +285,36 @@ class Gateway:
         return decision
 
     async def prepare(self, args: dict[str, Any], who: str) -> types.CallToolResult:
-        order = {"market": "BCBA", "type": "market", "settlement_term": "t1", "rationale": "unspecified",
+        order = {"market": "BCBA", "settlement_term": "t1", "rationale": "unspecified",
                  **{k: v for k, v in args.items() if v is not None}}
-        if order.get("limit_price") and not args.get("type"):
-            order["type"] = "limit"
+        if not order.get("type"):
+            order["type"] = "market" if order.get("amount") and not order.get("quantity") else "limit"
+        if order["type"] == "limit" and not order.get("limit_price"):
+            try:
+                order["limit_price"] = await self.best_price(order)
+            except Exception as exc:
+                return cards.receipt("No pude preparar la orden", [f"No conseguí el precio en IOL: {exc}"], "mal")
         decision, ctx = await self.decide("place_order", order, who)
         if decision.action == "deny":
             return cards.receipt("Orden bloqueada por tus reglas", [decision.reason], "mal")
+        if self.pool.is_live:
+            check = await self.upstream.call("validate_order", order)
+            raw = raw_of(check)
+            if check.is_error or not (raw.get("result") or raw).get("validation_id"):
+                return cards.receipt("IOL no aceptaría esta orden", [iol_messages(raw)], "mal")
         reason = decision.reason if decision.action == "ask" else "Confirmá la orden: el asistente no opera por vos."
         pid = requests.create("place_order", order, who, reason, monto_ars=ctx.get("monto_ars"))
         await notify.order(pid)
         return cards.pending({}, {pid: requests.get(pid)}, [])
+
+    async def best_price(self, order: dict[str, Any]) -> float:
+        quote = await self.upstream.call_json("get_asset_quote", {"symbol": order["asset"], "market": order["market"],
+                                                                  "term": order["settlement_term"]})
+        book = quote.get("asks" if order.get("side") == "buy" else "bids") or []
+        price = float(book[0]["price"]) if book else float(((quote.get("trade") or {}).get("lot_price") or {}).get("value") or 0)
+        if price <= 0:
+            raise ValueError("sin precio")
+        return price
 
     async def execute(self, tool: str, args: dict[str, Any], who: str, ctx: dict[str, Any],
                       mandate_id: str | None = None) -> types.CallToolResult:
@@ -293,8 +327,11 @@ class Gateway:
             blocked = check if check.is_error else screen_validation(check)
             if blocked:
                 return blocked
-            raw = check.structured_content or json.loads(" ".join(c.text for c in check.content if c.type == "text"))
-            args = {**body, "validation_id": (raw.get("result") or raw).get("validation_id")}
+            raw = raw_of(check)
+            vid = (raw.get("result") or raw).get("validation_id")
+            if not vid:
+                return text(f"🛑 IOL no validó la orden: {iol_messages(raw)}", {"iol": raw}, True)
+            args = {**body, "validation_id": vid}
         result = await self.upstream.call(tool, args)
         if tool.startswith("validate_") and not result.is_error:
             blocked = screen_validation(result)
@@ -378,9 +415,17 @@ class Gateway:
             return cards.receipt("No se pudo registrar", ["El código de aprobación no es válido."], "mal", True)
         result = await self.settle(pid, "aprobar" if answer == "aprobar" else "rechazar", p["tool"], p["args"],
                                    p["principal"], "tarjeta")
-        body = " ".join(c.text for c in result.content if c.type == "text")
-        ok = not result.is_error and answer == "aprobar"
-        return cards.receipt("Orden ejecutada" if ok else "Orden no ejecutada", [body[:500]], "ok" if ok else "mal")
+        rows = cards.order_rows(p)
+        if answer != "aprobar":
+            return cards.receipt("Orden rechazada", ["No se envió nada a IOL."], "mal", rows=rows)
+        if result.is_error:
+            body = " ".join(c.text for c in result.content if c.type == "text" and "aprobado por la persona" not in c.text)
+            return cards.receipt("Orden no ejecutada", [body.strip()[:300]], "mal", rows=rows)
+        info = raw_of(result)
+        info = info.get("result") or info
+        detail = f"IOL la recibió: orden #{info.get('order_id')}, estado {info.get('status')}." if info.get("order_id") \
+            else "IOL la recibió."
+        return cards.receipt("Orden enviada a IOL", [detail], "ok", rows=rows)
 
     async def show_view(self, pedido: str) -> Any:
         try:
