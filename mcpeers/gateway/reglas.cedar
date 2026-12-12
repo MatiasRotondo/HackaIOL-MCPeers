@@ -54,5 +54,42 @@ when { context.segundos_desde_ultima < context.cooldown };
 @nivel("ask")
 @reason("Las órdenes grandes necesitan tu aprobación.")
 forbid(principal, action == Action::"order", resource)
-when { context.monto_ars > context.umbral_aprobacion }
+when { context.monto_ars > context.umbral_aprobacion && !(context.origen == "estrategia" && context.mandato_autonomo) }
+unless { context.aprobada };
+
+@id("mandato_firmado")
+@reason("La estrategia no tiene un mandato firmado vigente: la persona la tiene que firmar (o volver a firmar si cambió).")
+forbid(principal, action == Action::"order", resource)
+when { context.origen == "estrategia" && !context.mandato_firmado };
+
+@id("mandato_vencido")
+@reason("El mandato de la estrategia venció.")
+forbid(principal, action == Action::"order", resource)
+when { context.origen == "estrategia" && context.mandato_vencido };
+
+@id("mandato_activos")
+@reason("Ese activo no está en el mandato que firmaste para la estrategia.")
+forbid(principal, action == Action::"order", resource)
+when { context.origen == "estrategia" && !context.mandato_activos.contains(context.simbolo) };
+
+@id("mandato_tope_orden")
+@reason("La orden supera el tope por orden del mandato de la estrategia.")
+forbid(principal, action == Action::"order", resource)
+when { context.origen == "estrategia" && context.monto_ars > context.mandato_tope_orden };
+
+@id("mandato_tope_diario")
+@reason("Con esta orden la estrategia supera su tope diario.")
+forbid(principal, action == Action::"order", resource)
+when { context.origen == "estrategia" && context.mandato_monto_dia + context.monto_ars > context.mandato_tope_diario };
+
+@id("mandato_solo_limite")
+@reason("El mandato solo permite órdenes límite.")
+forbid(principal, action == Action::"order", resource)
+when { context.origen == "estrategia" && context.mandato_solo_limite && !context.es_limite };
+
+@id("estrategia_no_autonoma")
+@nivel("ask")
+@reason("La estrategia no es autónoma: cada orden necesita tu aprobación.")
+forbid(principal, action == Action::"order", resource)
+when { context.origen == "estrategia" && !context.mandato_autonomo }
 unless { context.aprobada };

@@ -4,7 +4,7 @@ import datetime as dt
 import os
 from typing import Any
 
-from mcpeers.gateway import audit, policy, requests, state
+from mcpeers.gateway import audit, mandates, policy, requests, state
 from mcpeers.gateway.upstream import Upstream
 
 
@@ -48,7 +48,8 @@ async def order_amount(upstream: Upstream, args: dict[str, Any]) -> tuple[float,
     return total, currency, f
 
 
-async def build(upstream: Upstream, tool: str, args: dict[str, Any], principal: str) -> dict[str, Any]:
+async def build(upstream: Upstream, tool: str, args: dict[str, Any], principal: str,
+                extra: dict[str, Any] | None = None) -> dict[str, Any]:
     params = policy.params()
     approval = requests.approved_for(tool, args, principal)
     if policy.action_of(tool) != "order":
@@ -59,6 +60,7 @@ async def build(upstream: Upstream, tool: str, args: dict[str, Any], principal: 
     today = [e for e in audit.orders_today(now.date()) if dt.datetime.fromisoformat(e["ts"]) <= now]
     last = max((dt.datetime.fromisoformat(e["ts"]) for e in today), default=None)
     return {
+        **mandates.PERSON, **(extra or {}),
         **{k: params[k] for k in ("activos_permitidos", "tope_orden", "tope_diario", "umbral_aprobacion", "cooldown",
                                   "respetar_horario")},
         "simbolo": f["symbol"],
