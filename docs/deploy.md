@@ -76,11 +76,28 @@ make config KEY=WORKER_EVENTS_URL VALUE=https://...   # activa el worker
 
 **Variables que reciben siempre los contenedores:** `GATEWAY_PUBLIC_URL=https://mcpeers.summifai.net`, `GATEWAY_PUBLIC_HOST`, `GATEWAY_STATE=/data` y `GATEWAY_SECRET_KEY` (para cifrar los tokens guardados). El código solo puede escribir en `/data` y `/tmp`.
 
+## Pasar a la cuenta de prueba de IOL (OAuth)
+
+El Gateway es servidor OAuth para Claude Desktop y cliente OAuth de IOL (diseño B). Con `IOL_TARGET=mock` el OAuth queda apagado y se usa el modo `token`.
+
+```bash
+make config KEY=IOL_TARGET VALUE=real
+make config KEY=ACCESS VALUE=oauth       # Caddy reenvía todas las rutas al Gateway
+make config KEY=IOL_LIVE VALUE=1         # SOLO con el OK explícito del equipo: habilita órdenes en la cuenta de prueba
+make deploy
+```
+
+Caddy reenvía sin reescribir: `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp`, `/authorize`, `/token`, `/register`, `/revoke`, `/oauth/callback` y `/mcp`. El callback que el Gateway registra en IOL es `https://mcpeers.summifai.net/oauth/callback`, por registro dinámico.
+
+Verificado en local con el contenedor endurecido y Caddy en modo `oauth`: el issuer sale como `https://mcpeers.summifai.net`, `/mcp` sin token responde `401` con `resource_metadata`, el registro dinámico funciona y el estado se escribe solo en `/data`.
+
+Para volver al mock: `make config KEY=IOL_TARGET VALUE=mock`, `make config KEY=ACCESS VALUE=token` y `make deploy`.
+
 ## Conectar Claude Desktop
 
 **Settings → Connectors → Add custom connector** con la URL de `make url`:
 - modo `token`: `https://mcpeers.summifai.net/<token>/mcp`;
-- modo `oauth`: `https://mcpeers.summifai.net/mcp`. Claude Desktop pide el login.
+- modo `oauth`: `https://mcpeers.summifai.net/mcp`. Claude Desktop abre el login del Gateway, que encadena el login de IOL.
 
 ## Día a día
 
