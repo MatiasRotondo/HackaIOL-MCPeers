@@ -50,7 +50,7 @@ async def order_amount(upstream: Upstream, args: dict[str, Any]) -> tuple[float,
 
 async def build(upstream: Upstream, tool: str, args: dict[str, Any], principal: str,
                 extra: dict[str, Any] | None = None) -> dict[str, Any]:
-    params = policy.params()
+    params = policy.params(upstream.kind)
     approval = requests.approved_for(tool, args, principal)
     if policy.action_of(tool) != "order":
         return {"aprobada": approval is not None}
@@ -62,8 +62,8 @@ async def build(upstream: Upstream, tool: str, args: dict[str, Any], principal: 
     last = max((dt.datetime.fromisoformat(e["ts"]) for e in today if (e.get("mandato") or None) == scope), default=None)
     return {
         **mandates.PERSON, **(extra or {}),
-        **{k: params[k] for k in ("activos_permitidos", "tope_orden", "tope_diario", "umbral_aprobacion", "cooldown",
-                                  "respetar_horario")},
+        **{k: params[k] for k in ("tope_orden", "tope_diario", "umbral_aprobacion", "cooldown", "respetar_horario")},
+        "activos_permitidos": [f["symbol"]] if "*" in params["activos_permitidos"] else params["activos_permitidos"],
         "simbolo": f["symbol"],
         "monto_ars": round(amount),
         "monto_dia": round(sum(float(e.get("monto_ars") or 0) for e in today)),

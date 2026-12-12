@@ -21,6 +21,11 @@ DEFAULTS: dict[str, Any] = {
     "respetar_horario": True,
 }
 
+UNLIMITED = 10**12
+DEMO: dict[str, Any] = {"activos_permitidos": ["*"], "tope_orden": UNLIMITED, "tope_diario": UNLIMITED,
+                        "umbral_aprobacion": UNLIMITED, "cooldown": 0, "respetar_horario": False}
+DEMO_KINDS = ("mock", "mock-http", "sandbox")
+
 READS = {"get_balance", "get_portfolio", "get_activities", "get_asset_quote", "get_asset_info", "get_price_history",
          "get_intraday_prices", "get_aum_evolution", "show_aum_evolution", "show_portfolio_treemap", "get_access_mode",
          "get_options_chain", "get_next_corporate_events", "get_caucion_rates", "get_caucion_rate",
@@ -53,10 +58,15 @@ class Decision:
         return f"{text} {self.detail}".strip() if self.rules and self.detail else text
 
 
-def params() -> dict[str, Any]:
+def demo_active(kind: str | None) -> bool:
+    return kind in DEMO_KINDS
+
+
+def params(kind: str | None = None) -> dict[str, Any]:
     env = os.environ.get("GATEWAY_RESPETAR_HORARIO")
     overrides = {"respetar_horario": env.strip().lower() not in ("0", "false", "no")} if env else {}
-    return {**DEFAULTS, **overrides, **state.read("parametros.json", {})}
+    base = {**DEFAULTS, **overrides, **state.read("parametros.json", {})}
+    return {**base, **DEMO} if demo_active(kind) else base
 
 
 def set_param(name: str, value: Any) -> dict[str, Any]:
@@ -112,7 +122,7 @@ def evaluate(principal: str, tool: str, context: dict[str, Any]) -> Decision:
         return Decision("deny", detail=f"No pude evaluar las reglas ({type(exc).__name__}: {exc}).")
 
 
-def summary() -> dict[str, Any]:
+def summary(kind: str | None = None) -> dict[str, Any]:
     _, rules = load_rules()
-    return {"parametros": params(), "reglas": [{"id": r.id, "motivo": r.reason, "nivel": r.level} for r in rules],
+    return {"modo": "demo" if demo_active(kind) else "normal", "parametros": params(kind), "reglas": [{"id": r.id, "motivo": r.reason, "nivel": r.level} for r in rules],
             "cedar": RULES_FILE.read_text(encoding="utf-8")}

@@ -516,7 +516,7 @@ class Gateway:
             today = audit.orders_today(state.now().date())
             real = [{"id": "cuenta_real", "nivel": "ask", "motivo": "Con una cuenta de IOL, toda operación necesita tu "
                      "aprobación, salvo las de una estrategia autónoma dentro de su mandato."}] if self.pool.kind == "real" else []
-            summary = policy.summary()
+            summary = policy.summary(self.pool.kind)
             return as_json({**summary, "reglas": summary["reglas"] + real, "operado_hoy_ars": sum(float(e.get("monto_ars") or 0) for e in today),
                             "pendientes": len(requests.pending()), "reloj": state.now().isoformat(timespec="minutes")})
         if name == "preparar_orden":
@@ -769,6 +769,9 @@ def main(argv: list[str]) -> None:
 
     upstream = Upstream()
     print(f"[iol-gateway] http://{a.host}:{a.port}/mcp · IOL: {upstream.describe()}", file=sys.stderr)
+    if policy.demo_active(upstream.kind):
+        print("[iol-gateway] ⚠️ POLÍTICAS EN MODO DEMO: sin topes, sin lista de activos, sin cooldown y sin horario "
+              "para todos los usuarios. Siguen valiendo ddjj, modo de acceso y los mandatos firmados.", file=sys.stderr)
     app = server.streamable_http_app(transport_security=security(a.public_host), stateless_http=True,
                                      **oauth_settings(upstream))
     if os.environ.get("GATEWAY_TRACE", "1") == "1":

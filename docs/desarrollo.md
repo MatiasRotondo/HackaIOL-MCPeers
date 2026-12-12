@@ -266,6 +266,8 @@ Viven en [`mcpeers/gateway/reglas.cedar`](../mcpeers/gateway/reglas.cedar). Cada
 
 Un pedido de aprobación que nadie responde **vence a los 10 minutos** (`GATEWAY_PEDIDO_VENCE_SEGUNDOS`).
 
+**Modo demo (siempre activo contra el mock y el sandbox).** El Gateway no aplica los límites por defecto, para **todos los usuarios**: sin topes por orden ni diario, sin lista de activos permitidos, sin cooldown, sin horario de mercado y sin aprobación por monto. Contra la cuenta real **no se aplica** y rigen las reglas normales. No se tocan `accept_ddjj`, el cambio de modo de acceso ni los mandatos firmados: una estrategia sigue necesitando su firma y respetando sus propios topes, y una manual sigue pidiendo tu OK. `consultar_reglas` muestra `"modo": "demo"` y el Gateway lo avisa al arrancar.
+
 ## PoC de arbitraje de dólar implícito (MEP) y valor relativo
 
 Vive en [`mcpeers/arbitrage/`](../mcpeers/arbitrage/) y opera sobre la API REST de IOL (`IOLApi`) en dos capas priorizadas:
