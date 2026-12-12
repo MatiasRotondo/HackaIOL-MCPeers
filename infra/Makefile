@@ -1,3 +1,4 @@
+SHELL := /bin/bash
 PROFILE ?= iam-projects
 REGION ?= us-east-1
 AWS = aws --profile $(PROFILE) --region $(REGION)
@@ -43,13 +44,16 @@ secrets: ## Genera MCP_TOKEN, GATEWAY_SECRET_KEY y GATEWAY_AGENT_TOKEN si no exi
 
 config: ## Guarda un valor de configuración no secreto (KEY=IOL_TARGET VALUE=sandbox)
 	@test -n "$(KEY)" -a -n "$(VALUE)" || { echo "Uso: make config KEY=IOL_TARGET VALUE=sandbox"; exit 1; }
+	@[[ "$(KEY)" =~ ^[A-Z][A-Z0-9_]*$$ ]] || { echo "KEY es el nombre del parámetro en mayúsculas (por ejemplo IOL_USERNAME); el valor se escribe después"; exit 1; }
 	$(AWS) ssm put-parameter --name /mcpeers/$(KEY) --type String --overwrite --value "$(VALUE)" >/dev/null
 	@$(AWS) ssm add-tags-to-resource --resource-type Parameter --resource-id /mcpeers/$(KEY) --tags $(TAGS)
 	@echo "/mcpeers/$(KEY) guardado. Aplicalo con: make deploy"
 
 secreto: ## Guarda un secreto sin que quede en el historial (KEY=IOL_PASSWORD; lo pide por teclado)
 	@test -n "$(KEY)" || { echo "Uso: make secreto KEY=IOL_PASSWORD"; exit 1; }
+	@[[ "$(KEY)" =~ ^[A-Z][A-Z0-9_]*$$ ]] || { echo "KEY es el nombre del parámetro en mayúsculas (por ejemplo IOL_USERNAME); el valor se escribe después"; exit 1; }
 	@read -rsp "Valor de $(KEY): " value; echo; \
+	test -n "$$value" || { echo "Valor vacío: no se guardó nada"; exit 1; }; \
 	$(AWS) ssm put-parameter --name /mcpeers/$(KEY) --type SecureString --overwrite --value "$$value" >/dev/null
 	@$(AWS) ssm add-tags-to-resource --resource-type Parameter --resource-id /mcpeers/$(KEY) --tags $(TAGS)
 	@echo "/mcpeers/$(KEY) guardado. Aplicalo con: make deploy"
