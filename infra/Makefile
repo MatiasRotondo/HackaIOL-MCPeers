@@ -68,7 +68,7 @@ deploy: ## Buildea las imágenes arm64, las sube a ECR (escaneadas) y reinicia l
 	$(AWS) ecr get-login-password | docker login --username AWS --password-stdin $(REGISTRY)
 	docker buildx build --platform linux/arm64 -f ../deploy/Dockerfile -t $(APP_REPO):latest -t $(APP_REPO):$(TAG) --push ..
 	docker buildx build --platform linux/arm64 -f ../deploy/caddy.Dockerfile -t $(CADDY_REPO):latest -t $(CADDY_REPO):$(TAG) --push ..
-	$(AWS) ssm send-command --instance-ids $(INSTANCE) --document-name AWS-RunShellScript --comment "mcpeers deploy $(TAG)" --parameters commands="/opt/mcpeers/refresh.sh" --query Command.CommandId --output text
+	$(AWS) ssm send-command --instance-ids $(INSTANCE) --document-name AWS-RunShellScript --comment "mcpeers deploy $(TAG)" --parameters commands="flock /run/mcpeers-deploy.lock /opt/mcpeers/refresh.sh" --query Command.CommandId --output text
 	@echo "Deploy $(TAG) enviado. Seguilo con: make logs"
 
 url: ## Muestra la URL para el conector de Claude Desktop
