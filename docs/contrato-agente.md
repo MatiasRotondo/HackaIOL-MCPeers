@@ -46,9 +46,11 @@ URL interna `http://gateway:8766/mcp` (en local `http://127.0.0.1:8766/mcp`), he
 | `pedir_firma` | `{"pedido": str, "estrategia": estrategia, "usuario": str}` (el `usuario` que vino en `interpretar_estrategia`) | `{"firma_id": str}`. La persona ve la tarjeta en Claude y firma o rechaza |
 | `mandatos_vigentes` | `{}` | `{"mandatos": [{"mandato_id", "usuario", "estrategia", "huella", "autonoma", "vence", "firmado"}]}`. Solo los firmados y no vencidos |
 | `orden_de_estrategia` | `{"mandato_id": str, "orden": {"asset", "market", "side", "type", "settlement_term", "quantity" o "amount", "limit_price"}, "razones": [str]}` | `{"resultado": "ejecutada" \| "pendiente" \| "bloqueada", "detalle": str, "pedido": str \| null}` |
-| `avisar` | `{"mandato_id": str, "razones": [str]}` | `{"ok": true}` |
+| `avisar` | `{"mandato_id": str, "razones": [str], "grafico": objeto \| null}` | `{"ok": true}` |
 
 **Usuarios.** Cada persona tiene un `username` (lo elige al conectar el conector) y su propia conexión con IOL. Los mandatos, firmas, pedidos y avisos guardan el `usuario`. Para leer datos de IOL en nombre de un mandato, el agente manda el header `X-Usuario: <username del mandato>` junto con su Bearer; `orden_de_estrategia` y `avisar` usan el dueño del mandato, sin header. Sin `X-Usuario`, el Gateway no sabe a qué cuenta de IOL ir y responde que no está conectada.
+
+**Gráficos.** Cuando una estrategia se cumple, el agente pide `datos_grafico`, lee esos datos del Gateway, arma el `grafico` con `armar_grafico` y lo manda en `avisar` y en `orden_de_estrategia` (campo opcional). El Gateway lo dibuja como imagen y lo manda por Telegram; si falta o falla, el aviso sale igual, como texto.
 
 `orden_de_estrategia` valida la orden contra **la copia firmada** del mandato (no contra lo que diga el agente) y contra las reglas Cedar.
 
@@ -61,6 +63,8 @@ URL interna `http://inversiones:8769/mcp` (en local `http://127.0.0.1:8769/mcp`)
 | `schema_estrategia` | `{}` | El JSON Schema de una estrategia (para `output_config.format` de Sonnet) |
 | `validar_estrategia` | `{"estrategia": dict}` | `{"valida": bool, "errores": [str], "descripcion": [str]}` |
 | `datos_necesarios` | `{"estrategia": dict, "hoy": str}` | `{"llamadas": [{"tool": str, "args": dict}]}`: qué pedirle al Gateway para evaluarla |
+| `datos_grafico` | `{"estrategia": dict, "hoy": str}` | `{"llamadas": [...]}`: cotización, historial del activo y cartera para dibujar el aviso |
+| `armar_grafico` | `{"estrategia": dict, "datos": {...}, "hoy": str}` | `{"grafico": {titulo, subtitulo, serie: {nombre, moneda, puntos: [[AAAA-MM-DD, precio]]}, lineas: [{nombre, valor}], compra: número \| null, metricas: [{titulo, valor}]} \| null}`. Los números los calcula el código |
 | `evaluar_estrategia` | `{"estrategia": dict, "datos": {"<tool>:<args en JSON>": respuesta}, "hoy": str}` (el MCP normaliza la clave: sirve la de `datos_necesarios` o cualquier JSON con las mismas claves) | `{"dispara": bool, "razones": [str], "orden": orden \| null, "nota": str}` |
 | `listar_estrategias` / `guardar_borrador` | | Borradores del agente (lo firmado vive en el Gateway) |
 

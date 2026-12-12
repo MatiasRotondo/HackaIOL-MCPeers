@@ -202,6 +202,12 @@ make desconectar USUARIO=ana         # libera un usuario para que vuelva a conec
 
 Un usuario ya conectado no se puede volver a tomar: si alguien necesita reconectarse con el mismo nombre, hay que desconectarlo primero. El agente sirve a todos los usuarios y lee los datos de cada mandato con la cuenta de su dueño.
 
+## Avisos con gráficos en Telegram
+
+Cuando una estrategia se cumple, el aviso (o la aprobación de la orden) llega a Telegram como **imagen**: línea de precio de las últimas 26 semanas, con la media móvil de la estrategia, tu precio de compra y el precio de hoy, y arriba el precio, la variación semanal y la ganancia desde tu compra. El texto va como pie de la imagen y los botones Aprobar y Rechazar quedan debajo. Los números los calcula el MCP de inversiones; el Gateway solo los dibuja.
+
+Para verlo sin esperar al mercado: `uv run python -m pytest tests/test_graficos.py` verifica el dibujo y el envío (con Telegram simulado). Con `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en el `.env` (`make telegram` los vincula), una estrategia que se cumple manda la imagen al chat. Sin datos suficientes, o si falla el dibujo, el aviso llega igual, como texto.
+
 ## Las reglas
 
 Viven en [`mcpeers/gateway/reglas.cedar`](mcpeers/gateway/reglas.cedar). Cada una tiene un `@id` y un `@reason`, que es lo que te explica el asistente. Si algo falla al evaluarlas, la respuesta es *deny*.

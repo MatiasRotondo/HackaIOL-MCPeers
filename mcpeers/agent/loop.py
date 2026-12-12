@@ -24,6 +24,18 @@ async def gather(gateway: clients.Remote, calls: list[dict[str, Any]], retries: 
     return data
 
 
+async def chart_for(strategy: dict[str, Any], today: str, gateway: clients.Remote, inversiones: clients.Remote,
+                    retries: int, wait: float, user: str | None) -> dict[str, Any] | None:
+    try:
+        needed = await inversiones.call("datos_grafico", {"estrategia": strategy, "hoy": today})
+        data = await gather(gateway, needed.get("llamadas", []), retries, wait, user)
+        built = await inversiones.call("armar_grafico", {"estrategia": strategy, "datos": data, "hoy": today})
+        return built.get("grafico") or None
+    except Exception as exc:
+        log(f"no pude armar el gráfico de {strategy.get('nombre')}: {type(exc).__name__}: {exc}")
+        return None
+
+
 async def evaluate_mandate(mandate: dict[str, Any], today: str, gateway: clients.Remote, inversiones: clients.Remote,
                            retries: int = 0, wait: float = 5.0) -> str:
     strategy = mandate["estrategia"]
@@ -35,11 +47,14 @@ async def evaluate_mandate(mandate: dict[str, Any], today: str, gateway: clients
     if not verdict.get("dispara"):
         return f"{name}: no se cumple. {verdict.get('nota', '')}".strip()
     order = verdict.get("orden")
+    chart = await chart_for(strategy, today, gateway, inversiones, retries, wait, mandate.get("usuario"))
+    extra = {"grafico": chart} if chart else {}
     if order:
         result = await gateway.call("orden_de_estrategia", {"mandato_id": mandate["mandato_id"], "orden": order,
-                                                           "razones": reasons}, retries=retries, wait=wait)
+                                                           "razones": reasons, **extra}, retries=retries, wait=wait)
         return f"{name}: se cumple, pedí la orden al Gateway: {result.get('resultado')}. {result.get('detalle', '')}".strip()
-    await gateway.call("avisar", {"mandato_id": mandate["mandato_id"], "razones": reasons}, retries=retries, wait=wait)
+    await gateway.call("avisar", {"mandato_id": mandate["mandato_id"], "razones": reasons, **extra}, retries=retries,
+                       wait=wait)
     return f"{name}: se cumple, le avisé a la persona. {' '.join(reasons)}".strip()
 
 

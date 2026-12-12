@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import secrets
@@ -33,17 +34,54 @@ async def _api(method: str, payload: dict[str, Any], timeout: float = 20) -> Any
     return body["result"]
 
 
-async def _send(text: str, buttons: list[tuple[str, str]] | None = None) -> None:
+CAPTION_LIMIT = 1024
+
+
+async def _render(chart: Any) -> bytes | None:
+    if not chart:
+        return None
+    try:
+        from mcpeers.gateway import charts
+
+        return await anyio.to_thread.run_sync(charts.render, chart)
+    except Exception as exc:
+        print(f"[notify] no pude dibujar el gráfico ({type(exc).__name__}): va solo el texto", file=sys.stderr)
+        return None
+
+
+async def _send_photo(png: bytes, text: str, markup: dict[str, Any] | None) -> None:
+    url = API.format(token=os.environ["TELEGRAM_BOT_TOKEN"], method="sendPhoto")
+    caption = text if len(text) <= CAPTION_LIMIT else text[:CAPTION_LIMIT - 1] + "…"
+    data = {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "caption": caption}
+    if markup:
+        data["reply_markup"] = json.dumps(markup)
+    async with httpx.AsyncClient(timeout=30) as http:
+        response = await http.post(url, data=data, files={"photo": ("aviso.png", png, "image/png")})
+    body = response.json()
+    if not body.get("ok"):
+        raise RuntimeError(f"Telegram sendPhoto: {body.get('description')}")
+
+
+async def _send(text: str, buttons: list[tuple[str, str]] | None = None, chart: Any = None) -> None:
     if not configured():
         print(f"[notify] Telegram no configurado: {text.splitlines()[0]}", file=sys.stderr)
         return
+    markup = {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in buttons]]} if buttons else None
+    png = await _render(chart)
+    if png:
+        try:
+            await _send_photo(png, text, markup)
+            return
+        except Exception as exc:
+            print(f"[notify] no pude mandar la imagen de Telegram ({type(exc).__name__}): va solo el texto",
+                  file=sys.stderr)
     payload: dict[str, Any] = {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": text}
-    if buttons:
-        payload["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in buttons]]}
+    if markup:
+        payload["reply_markup"] = markup
     try:
         await _api("sendMessage", payload)
     except Exception as exc:
-        print(f"[notify] no pude mandar el mensaje de Telegram: {exc}", file=sys.stderr)
+        print(f"[notify] no pude mandar el mensaje de Telegram ({type(exc).__name__})", file=sys.stderr)
 
 
 def _ars(x: Any) -> str:
@@ -63,7 +101,7 @@ async def order(pid: str) -> None:
     if p.get("razones"):
         lines.append("Qué la disparó:\n" + "\n".join(f"• {r}" for r in p["razones"]))
     await _send("\n".join(lines), [("✅ Aprobar", f"o:{pid}:a:{p.get('codigo', '')[:20]}"),
-                                   ("❌ Rechazar", f"o:{pid}:r:{p.get('codigo', '')[:20]}")])
+                                   ("❌ Rechazar", f"o:{pid}:r:{p.get('codigo', '')[:20]}")], p.get("grafico"))
 
 
 async def signature(fid: str) -> None:
@@ -75,10 +113,10 @@ async def signature(fid: str) -> None:
                                    ("❌ Rechazar", f"f:{fid}:r:{f.get('codigo', '')[:20]}")])
 
 
-async def notice(mid: str, reasons: list[str]) -> None:
+async def notice(mid: str, reasons: list[str], chart: Any = None) -> None:
     mandate = mandates.get(mid) or {}
     name = (mandate.get("estrategia") or {}).get("nombre", mid)
-    await _send(f"🔔 Aviso de la estrategia «{name}»:\n" + "\n".join(f"• {r}" for r in reasons))
+    await _send(f"🔔 Aviso de la estrategia «{name}»:\n" + "\n".join(f"• {r}" for r in reasons), None, chart)
 
 
 def _code_ok(stored: str | None, given: str) -> bool:

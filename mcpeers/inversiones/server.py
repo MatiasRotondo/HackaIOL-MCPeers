@@ -12,7 +12,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcpeers.inversiones import signals
+from mcpeers.inversiones import grafico, signals
 from mcpeers.inversiones import strategy as st
 
 INSTRUCTIONS = """\
@@ -72,6 +72,17 @@ def build() -> MCPServer:
     def evaluar_estrategia(estrategia: dict[str, Any], datos: dict[str, Any], hoy: str | None = None) -> dict[str, Any]:
         result = signals.evaluate(_checked(estrategia), signals.normalize(datos), _day(hoy))
         return {"dispara": result.fires, "razones": result.reasons, "orden": result.order, "nota": result.note}
+
+    @mcp.tool(description="Qué lecturas hay que pedirle al IOL Gateway para armar el gráfico de un aviso: cotización, "
+                          "historial del activo y cartera.")
+    def datos_grafico(estrategia: dict[str, Any], hoy: str | None = None) -> dict[str, Any]:
+        return {"llamadas": grafico.needed(_checked(estrategia), _day(hoy))}
+
+    @mcp.tool(description="Arma los datos del gráfico de un aviso (serie de precio, referencias y métricas) con las "
+                          "lecturas de datos_grafico. Los números los calcula el código. Devuelve grafico: null si no "
+                          "alcanzan los datos.")
+    def armar_grafico(estrategia: dict[str, Any], datos: dict[str, Any], hoy: str | None = None) -> dict[str, Any]:
+        return {"grafico": grafico.build(_checked(estrategia), datos, _day(hoy))}
 
     @mcp.tool(description="Guarda una estrategia como borrador del agente. Lo que rige es lo que la persona firma en "
                           "el Gateway.")

@@ -132,11 +132,13 @@ AGENT_TOOLS = [
                description="Solo para el agente: pide una orden en nombre de un mandato firmado. Si la estrategia es "
                            "autónoma y la orden entra en el mandato, se ejecuta; si no, queda pendiente o se bloquea.",
                input_schema={**_OBJ, "properties": {"mandato_id": {"type": "string"}, "orden": {"type": "object"},
-                                                     "razones": {"type": "array", "items": {"type": "string"}}},
+                                                     "razones": {"type": "array", "items": {"type": "string"}},
+                                                     "grafico": {"type": "object"}},
                              "required": ["mandato_id", "orden"]}),
     types.Tool(name="avisar", description="Solo para el agente: le deja un aviso a la persona sobre un mandato.",
                input_schema={**_OBJ, "properties": {"mandato_id": {"type": "string"},
-                                                     "razones": {"type": "array", "items": {"type": "string"}}},
+                                                     "razones": {"type": "array", "items": {"type": "string"}},
+                                                     "grafico": {"type": "object"}},
                              "required": ["mandato_id", "razones"]}),
 ]
 AGENT_NAMES = {t.name for t in AGENT_TOOLS}
@@ -188,6 +190,15 @@ def principal(ctx: Any, params: Any, secured: bool = False) -> str:
     meta = getattr(params, "meta", None) or {}
     meta = meta.model_dump(by_alias=True) if hasattr(meta, "model_dump") else meta
     return (meta.get("io.modelcontextprotocol/clientInfo") or {}).get("name", "cliente")
+
+
+MAX_CHART_BYTES = 60_000
+
+
+def bounded(chart: Any) -> dict[str, Any] | None:
+    if not isinstance(chart, dict):
+        return None
+    return chart if len(json.dumps(chart, default=str)) <= MAX_CHART_BYTES else None
 
 
 def username_of(ctx: Any) -> str | None:
@@ -471,20 +482,22 @@ class Gateway:
                                                                 "autonoma", "vence", "firmado")} for m in items]})
         if name == "avisar":
             mandates.add_notice(str(args.get("mandato_id", "")), [str(r) for r in args.get("razones", [])])
-            await notify.notice(str(args.get("mandato_id", "")), [str(r) for r in args.get("razones", [])])
+            await notify.notice(str(args.get("mandato_id", "")), [str(r) for r in args.get("razones", [])],
+                                bounded(args.get("grafico")))
             return as_json({"ok": True})
         return await self.strategy_order(str(args.get("mandato_id", "")), dict(args.get("orden") or {}),
-                                         [str(r) for r in args.get("razones", [])])
+                                         [str(r) for r in args.get("razones", [])], args.get("grafico"))
 
-    async def strategy_order(self, mid: str, order: dict[str, Any], reasons: list[str]) -> types.CallToolResult:
+    async def strategy_order(self, mid: str, order: dict[str, Any], reasons: list[str],
+                             chart: Any = None) -> types.CallToolResult:
         mandate = mandates.get(mid)
         if not mandate or mandate["estado"] != "activo":
             return as_json({"resultado": "bloqueada", "detalle": f"No hay un mandato activo {mid}.", "pedido": None})
         with state.as_user(mandate.get("usuario")):
-            return await self.strategy_order_for(mid, mandate, order, reasons)
+            return await self.strategy_order_for(mid, mandate, order, reasons, chart)
 
     async def strategy_order_for(self, mid: str, mandate: dict[str, Any], order: dict[str, Any],
-                                 reasons: list[str]) -> types.CallToolResult:
+                                 reasons: list[str], chart: Any = None) -> types.CallToolResult:
         order = {k: v for k, v in order.items() if v is not None}
         decision, ctx = await self.decide("place_order", order, AGENT, mandate)
         if decision.action == "deny":
@@ -494,7 +507,7 @@ class Gateway:
             body = " ".join(c.text for c in result.content if c.type == "text")[:500]
             return as_json({"resultado": "fallida" if result.is_error else "ejecutada", "detalle": body, "pedido": None})
         pid = requests.create("place_order", order, AGENT, decision.reason, monto_ars=ctx.get("monto_ars"),
-                              mandato=mid, razones=reasons)
+                              mandato=mid, razones=reasons, grafico=bounded(chart))
         await notify.order(pid)
         return as_json({"resultado": "pendiente", "detalle": decision.reason, "pedido": pid})
 
