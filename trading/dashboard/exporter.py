@@ -136,7 +136,7 @@ def friendly(msg: str) -> str | None:
 
 def ingest_events(db: sqlite3.Connection, tail: Tail) -> None:
     today = time.strftime("%Y-%m-%d")
-    rows, ts = [], None
+    rows, ts = [], getattr(tail, "last_ts", None)
     for line in tail.lines():
         m = re.match(r"(\d\d:\d\d:\d\d) (.*)", line)
         if m:
@@ -149,6 +149,7 @@ def ingest_events(db: sqlite3.Connection, tail: Tail) -> None:
         text = friendly(msg)
         if text:
             rows.append((ts, text))
+    tail.last_ts = ts
     if rows:
         db.executemany("INSERT INTO events VALUES (?,?)", rows)
 
