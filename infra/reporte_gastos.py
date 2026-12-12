@@ -10,6 +10,7 @@ PRICES_PER_HOUR = {
     "EC2 t4g.small": 0.0168,
     "IPv4 pública (IP elástica)": 0.005,
     "Disco EBS gp3 16 GB": 16 * 0.08 / 730,
+    "Alarma de recuperación": 0.10 / 730,
 }
 EVENT_START = dt.date(2026, 12, 12)
 
@@ -73,7 +74,7 @@ def main() -> None:
             total += price * hours
             lines.append(f"| {name} | {price:.4f} | {price * hours:.2f} |")
         lines += [f"| **Total estimado** | {sum(PRICES_PER_HOUR.values()):.4f} | **{total:.2f}** |", "",
-                  "ECR, Route53, SSM y S3 suman centavos y no están en la cuenta.", ""]
+                  "ECR, Route53, SSM, S3 y los logs de CloudWatch suman centavos y no están en la cuenta.", ""]
     else:
         lines += ["No hay instancias del proyecto: o no se creó o ya se borró. Mirá el gasto real abajo.", ""]
 
