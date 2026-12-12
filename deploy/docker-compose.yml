@@ -27,8 +27,15 @@ services:
   gateway:
     <<: *hardening
     image: ${IMAGE}
-    env_file: .env
-    environment: *app-env
+    environment:
+      <<: *app-env
+      GATEWAY_SECRET_KEY:
+      GATEWAY_AGENT_TOKEN:
+      GATEWAY_RESPETAR_HORARIO:
+      TELEGRAM_BOT_TOKEN:
+      TELEGRAM_CHAT_ID:
+      IOL_MCP_URL:
+      DOLAR_REFERENCIA:
     volumes:
       - state:/data
     mem_limit: 900m
@@ -55,8 +62,12 @@ services:
     <<: *hardening
     image: ${IMAGE}
     command: ["python", "-m", "mcpeers.agent", "--host", "0.0.0.0"]
-    env_file: .env
+    depends_on:
+      gateway:
+        condition: service_healthy
     environment:
+      ANTHROPIC_API_KEY:
+      GATEWAY_AGENT_TOKEN:
       GATEWAY_STATE: /data
       GATEWAY_URL: http://gateway:8766/mcp
       INVERSIONES_URL: http://inversiones:8769/mcp
