@@ -36,8 +36,9 @@ forbid(principal, action == Action::"order", resource)
 when { context.monto_dia + context.monto_ars > context.tope_diario };
 
 @id("horario")
-@reason("Fuera del horario de mercado: lunes a viernes de 11 a 17.")
+@reason("Fuera del horario de mercado: lunes a viernes de 11 a 17. Se desactiva con el parámetro respetar_horario.")
 forbid(principal, action == Action::"order", resource)
+when { context.respetar_horario }
 unless { context.en_horario };
 
 @id("cooldown")

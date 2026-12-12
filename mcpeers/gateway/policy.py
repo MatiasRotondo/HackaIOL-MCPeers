@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,6 +18,7 @@ DEFAULTS: dict[str, Any] = {
     "tope_diario": 1_000_000,
     "umbral_aprobacion": 100_000,
     "cooldown": 600,
+    "respetar_horario": True,
 }
 
 READS = {"get_balance", "get_portfolio", "get_activities", "get_asset_quote", "get_asset_info", "get_price_history",
@@ -50,7 +52,19 @@ class Decision:
 
 
 def params() -> dict[str, Any]:
-    return {**DEFAULTS, **state.read("parametros.json", {})}
+    env = os.environ.get("GATEWAY_RESPETAR_HORARIO")
+    overrides = {"respetar_horario": env.strip().lower() not in ("0", "false", "no")} if env else {}
+    return {**DEFAULTS, **overrides, **state.read("parametros.json", {})}
+
+
+def set_param(name: str, value: Any) -> dict[str, Any]:
+    if name not in DEFAULTS:
+        raise KeyError(f"No existe el parámetro {name}. Opciones: {', '.join(DEFAULTS)}")
+    with state.locked():
+        saved = state.read("parametros.json", {})
+        saved[name] = value
+        state.write("parametros.json", saved)
+    return params()
 
 
 def action_of(tool: str) -> str:
