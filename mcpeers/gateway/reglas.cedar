@@ -20,6 +20,10 @@ unless { context.aprobada };
 @reason("Aceptar la declaración jurada tiene efecto legal: ningún agente lo hace.")
 forbid(principal, action == Action::"accept_ddjj", resource);
 
+@id("modo_de_acceso")
+@reason("El modo de acceso de IOL lo cambia solo la persona, desde IOL: ningún agente lo toca.")
+forbid(principal, action == Action::"access_mode", resource);
+
 @id("activos_permitidos")
 @reason("Ese activo no está entre los que permitiste operar.")
 forbid(principal, action == Action::"order", resource)

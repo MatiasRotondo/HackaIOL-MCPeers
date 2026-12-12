@@ -14,7 +14,7 @@ from mcpeers.gateway import audit, context, iol_link, policy, requests, state
 from mcpeers.gateway.approval import Asker, Unavailable
 from mcpeers.gateway.upstream import Upstream
 
-HIDDEN = {"accept_ddjj"}
+HIDDEN = {"accept_ddjj", "update_access_mode"}
 
 INSTRUCTIONS = """\
 Sos el asistente de inversiones de una persona con cuenta en InvertirOnline (IOL). Hablás en español rioplatense.
@@ -191,7 +191,8 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
         if name in OWN:
             return await gw.own(name, args, who, asker)
         if name in HIDDEN:
-            return text(f"🛑 {name} tiene efecto legal: ningún agente la llama nunca.", error=True)
+            reason = ("tiene efecto legal" if name == "accept_ddjj" else "cambia el modo de acceso a tu cuenta de IOL")
+            return text(f"🛑 {name} {reason}: ningún agente la llama nunca.", error=True)
         try:
             return await gw.call(name, args, who, asker)
         except iol_link.NotLinked as exc:

@@ -22,11 +22,13 @@ DEFAULTS: dict[str, Any] = {
 }
 
 READS = {"get_balance", "get_portfolio", "get_activities", "get_asset_quote", "get_asset_info", "get_price_history",
+         "get_intraday_prices", "get_aum_evolution", "show_aum_evolution", "show_portfolio_treemap", "get_access_mode",
          "get_options_chain", "get_next_corporate_events", "get_caucion_rates", "get_caucion_rate",
-         "get_fixed_income_analytics", "simulate_fixed_income_by_amount", "simulate_fixed_income_by_nominals",
-         "get_yield_curves", "get_yield_curve", "get_yield_curve_history", "get_yield_curve_instruments",
-         "simulate_yield_curve", "get_fci_funds", "get_order_status", "get_stop_loss_and_take_profit", "get_ddjj",
-         "validate_order", "validate_caucion", "validate_fci_subscription", "validate_fci_redemption"}
+         "get_caucion_guarantee_assets", "get_fixed_income_analytics", "simulate_fixed_income_by_amount",
+         "simulate_fixed_income_by_nominals", "get_yield_curves", "get_yield_curve", "get_yield_curve_history",
+         "get_yield_curve_instruments", "simulate_yield_curve", "show_yield_curve", "get_fci_funds", "get_order_status",
+         "get_stop_loss_and_take_profit", "get_ddjj", "validate_order", "validate_caucion", "validate_fci_subscription",
+         "validate_fci_redemption"}
 ORDERS = {"place_order"}
 OPERATIONS = {"cancel_order", "place_caucion", "subscribe_fci", "redeem_fci", "create_stop_loss_or_take_profit",
               "delete_stop_loss_or_take_profit"}
@@ -76,6 +78,8 @@ def action_of(tool: str) -> str:
         return "operate"
     if tool == "accept_ddjj":
         return "accept_ddjj"
+    if tool == "update_access_mode":
+        return "access_mode"
     return "unknown"
 
 
