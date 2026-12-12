@@ -95,6 +95,17 @@ class Upstream:
             await self._reset()
             raise
 
+    async def resources(self) -> list[types.Resource]:
+        try:
+            return list((await (await self._connect()).list_resources()).resources)
+        except iol_link.NotLinked:
+            raise
+        except Exception:
+            return []
+
+    async def read_resource(self, uri: str) -> types.ReadResourceResult:
+        return await (await self._connect()).read_resource(uri)
+
     async def call_json(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         result = await self.call(name, args)
         text = " ".join(c.text for c in result.content if c.type == "text")

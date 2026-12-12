@@ -15,6 +15,7 @@ from mcpeers.gateway.approval import Asker, Unavailable
 from mcpeers.gateway.upstream import Upstream
 
 HIDDEN = {"accept_ddjj", "update_access_mode"}
+IOL_UI = "ui://iol/"
 
 INSTRUCTIONS = """\
 Sos el asistente de inversiones de una persona con cuenta en InvertirOnline (IOL). Hablás en español rioplatense.
@@ -240,8 +241,21 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
             return text(f"🔌 {exc} Reconectá el conector del Gateway en Claude Desktop para volver a loguearte en IOL.",
                         error=True)
 
+    async def on_list_resources(ctx: Any, params: Any) -> types.ListResourcesResult:
+        try:
+            items = [r for r in await gw.upstream.resources() if str(r.uri).startswith(IOL_UI)]
+        except iol_link.NotLinked:
+            items = []
+        return types.ListResourcesResult(resources=items)
+
+    async def on_read_resource(ctx: Any, params: types.ReadResourceRequestParams) -> types.ReadResourceResult:
+        if not str(params.uri).startswith(IOL_UI):
+            raise ValueError(f"El Gateway no expone el recurso {params.uri}")
+        return await gw.upstream.read_resource(str(params.uri))
+
     return Server("iol-gateway", version="0.1.0", instructions=INSTRUCTIONS, lifespan=lifespan,
-                  on_list_tools=on_list_tools, on_call_tool=on_call_tool)
+                  on_list_tools=on_list_tools, on_call_tool=on_call_tool,
+                  on_list_resources=on_list_resources, on_read_resource=on_read_resource)
 
 
 def security(public_host: str | None) -> Any:
