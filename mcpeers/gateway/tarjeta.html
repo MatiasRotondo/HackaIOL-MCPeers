@@ -65,6 +65,9 @@
   button:disabled { opacity: .5; cursor: default; box-shadow: none; }
   .estado { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--fondo); font-weight: 600; color: var(--azul); }
   svg { width: 100%; height: auto; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; }
+  .legend-i { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; color: var(--azul); }
+  .legend-i::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
   .bars { display: flex; align-items: flex-end; gap: 14px; height: 170px; padding: 8px 6px 0; background: #fff;
           border: 1px solid var(--borde); border-radius: 12px; }
   .bar-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; padding-bottom: 8px; }
@@ -147,8 +150,13 @@
     const box = el("div", "col");
     if (p.title) box.appendChild(el("p", "h4", p.title));
     const holder = el("div"); holder.innerHTML = svg; box.appendChild(holder);
+    if (series.length > 1) {
+      const legend = el("div", "legend");
+      series.forEach((sr, k) => { const item = el("span", "legend-i", String(sr.name)); item.style.setProperty("--c", colors[k]); legend.appendChild(item); });
+      box.appendChild(legend);
+    }
     const first = (series[0]?.points || [])[0], last = (series[0]?.points || []).slice(-1)[0];
-    if (first && last) box.appendChild(el("p", "caption", `${first.x} → ${last.x}` + (series.length > 1 ? " · " + series.map(s => s.name).join(", ") : "")));
+    if (first && last) box.appendChild(el("p", "caption", `${first.x} → ${last.x}` + (p.unit ? ` · en ${p.unit}` : "")));
     return box;
   }
 

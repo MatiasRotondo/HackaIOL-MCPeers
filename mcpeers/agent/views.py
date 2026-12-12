@@ -25,21 +25,27 @@ def symbols(pedido: str, mandates: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(found))[:3]
 
 
-SPEC = {"type": "object", "additionalProperties": False,
-        "required": ["a_medida", "activos", "semanas", "tipo", "metrica", "juntos", "titulo"],
-        "properties": {"a_medida": {"type": "boolean"},
-                       "activos": {"type": "array", "items": {"type": "string"}},
-                       "semanas": {"type": "integer"}, "tipo": {"type": "string", "enum": ["linea", "barras"]},
-                       "metrica": {"type": "string", "enum": ["precio", "rendimiento_pct"]},
-                       "juntos": {"type": "boolean"}, "titulo": {"type": "string"}}}
+PANEL = {"type": "object", "additionalProperties": False,
+         "required": ["tipo", "titulo", "activos", "semanas", "metrica", "juntos"],
+         "properties": {"tipo": {"type": "string", "enum": ["linea", "barras", "posiciones"]},
+                        "titulo": {"type": "string"}, "activos": {"type": "array", "items": {"type": "string"}},
+                        "semanas": {"type": "integer"},
+                        "metrica": {"type": "string", "enum": ["precio", "rendimiento_pct"]},
+                        "juntos": {"type": "boolean"}}}
+SPEC = {"type": "object", "additionalProperties": False, "required": ["a_medida", "titulo", "paneles"],
+        "properties": {"a_medida": {"type": "boolean"}, "titulo": {"type": "string"},
+                       "paneles": {"type": "array", "items": PANEL}}}
 SPEC_SYSTEM = """\
-Convertís el pedido de un gráfico en una especificación. No calculás ni opinás: los números los calcula el código.
-- a_medida: true si la persona pide un gráfico con una forma concreta (tipo, período, comparación, métrica); false si
-  solo pide ver cómo viene algo en general.
-- activos: símbolos como cotizan en IOL (BCBA), en mayúsculas, máximo 4. semanas: el período pedido (3 meses = 13).
-- tipo: "barras" para comparar un valor por activo, "linea" para ver la evolución en el tiempo.
+Convertís el pedido de un gráfico o un dashboard en una especificación. No calculás ni opinás: los números los calcula el código.
+- a_medida: true si la persona pide un gráfico o dashboard con una forma concreta (tipo, período, comparación, métrica,
+  varios paneles); false si solo pide ver cómo viene algo en general.
+- paneles: uno por cada cosa que pide ver, en el orden en que las pide, máximo 6.
+- tipo: "barras" para comparar un valor por activo, "linea" para la evolución en el tiempo, "posiciones" para la
+  tabla de tenencias actuales de la persona (ahí activos va vacío).
+- activos: símbolos como cotizan en IOL (BCBA), en mayúsculas, máximo 4 por panel. semanas: el período pedido
+  (1 mes = 4, 3 meses = 13, 6 meses = 26).
 - metrica: "rendimiento_pct" para variaciones o rendimientos, "precio" para precios.
-- juntos: true si pide verlos en un mismo gráfico. titulo: corto, en castellano, sin recomendar nada."""
+- juntos: true si pide ver los activos en un mismo gráfico. Títulos cortos, en castellano, sin recomendar nada."""
 
 
 async def ask_spec(pedido: str, llm: Any = None) -> dict[str, Any] | None:
@@ -48,26 +54,54 @@ async def ask_spec(pedido: str, llm: Any = None) -> dict[str, Any] | None:
 
         llm = llm or interpreter.client()
         response = await llm.beta.messages.create(
-            model=interpreter.MODEL, max_tokens=1024, system=SPEC_SYSTEM,
+            model=interpreter.MODEL, max_tokens=2048, system=SPEC_SYSTEM,
             messages=[{"role": "user", "content": pedido}],
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": SPEC}},
             betas=interpreter.BETAS, fallbacks="default")
         spec = json.loads("".join(b.text for b in response.content if b.type == "text"))
     except Exception:
         return None
-    spec["activos"] = [str(a).upper() for a in spec.get("activos") or [] if re.fullmatch(r"[A-Za-z0-9]{1,8}", str(a))][:4]
-    spec["semanas"] = min(max(int(spec.get("semanas") or 26), 1), 104)
-    return spec if spec.get("a_medida") and spec["activos"] else None
+    panels = []
+    for panel in (spec.get("paneles") or [])[:6]:
+        panel["activos"] = [str(a).upper() for a in panel.get("activos") or []
+                            if re.fullmatch(r"[A-Za-z0-9]{1,8}", str(a))][:4]
+        panel["semanas"] = min(max(int(panel.get("semanas") or 26), 1), 104)
+        if panel.get("tipo") == "posiciones" or panel["activos"]:
+            panels.append(panel)
+    spec["paneles"] = panels
+    return spec if spec.get("a_medida") and panels else None
 
 
-async def custom(spec: dict[str, Any], day: dt.date, gateway: clients.Remote, user: str | None) -> dict[str, Any]:
-    s = Surface()
-    weeks, pct = spec["semanas"], spec["metrica"] == "rendimiento_pct"
-    data = {a: await _history(gateway, a, day, user, weeks) for a in spec["activos"]}
-    data = {a: b for a, b in data.items() if b}
+async def _positions(s: Surface, panel: dict[str, Any], gateway: clients.Remote, user: str | None) -> tuple[str, str]:
+    try:
+        portfolio = await gateway.call("get_portfolio", {}, user=user)
+    except Exception:
+        portfolio = {}
+    rows = []
+    for p in (portfolio or {}).get("positions") or []:
+        asset = p.get("asset") or {}
+        gain = p.get("gain_pct")
+        rows.append([asset.get("symbol") or "—", f"{float(p.get('quantity') or 0):g}", "$" + _fmt(float(p.get("lot_price") or 0)),
+                     "$" + _fmt(float(p.get("valuation") or 0)), f"{float(gain):+.2f}%" if gain is not None else "—"])
+    if not rows:
+        return s.card(s.text(panel["titulo"], "h4"), s.text("No pude leer las posiciones.", "caption")), "sin posiciones"
+    block = s.card(s.text(panel["titulo"], "h4"),
+                   s.table(["Activo", "Cantidad", "Precio", "Valuación", "Resultado"], rows))
+    return block, f"{len(rows)} posiciones"
+
+
+async def _chart_panel(s: Surface, panel: dict[str, Any], day: dt.date, gateway: clients.Remote,
+                       user: str | None, cache: dict[tuple[str, int], list[tuple[dt.date, float]]]) -> tuple[str, str]:
+    weeks, pct = panel["semanas"], panel["metrica"] == "rendimiento_pct"
+    data = {}
+    for a in panel["activos"]:
+        if (a, weeks) not in cache:
+            cache[(a, weeks)] = await _history(gateway, a, day, user, weeks)
+        if cache[(a, weeks)]:
+            data[a] = cache[(a, weeks)]
     if not data:
-        root = s.card(s.text(spec["titulo"], "h3"), s.text("No hay historia de precios para esos activos.", "caption"))
-        return {"a2ui": s.messages(root), "resumen": "Sin datos para graficar."}
+        return s.card(s.text(panel["titulo"], "h4"), s.text("No hay historia de precios para esos activos.", "caption")), \
+            "sin datos"
     change = {a: (b[-1][1] / b[0][1] - 1) * 100 if b[0][1] else 0.0 for a, b in data.items()}
     period = f"{weeks} semanas"
 
@@ -78,20 +112,34 @@ async def custom(spec: dict[str, Any], day: dt.date, gateway: clients.Remote, us
         return {"name": a, "points": [{"x": d.isoformat(), "y": round((v / base - 1) * 100 if pct else v, 2)}
                                       for d, v in bars[::step]]}
 
-    if spec["tipo"] == "barras":
+    unit = "%" if pct else ""
+    if panel["tipo"] == "barras":
         values = change if pct else {a: b[-1][1] for a, b in data.items()}
-        charts = [s.chart(spec["titulo"], [{"name": "valor", "points": [{"x": a, "y": round(v, 2)} for a, v in values.items()]}],
-                          "bar", "%" if pct else "")]
-    elif spec["juntos"]:
-        charts = [s.chart(spec["titulo"], [line(a) for a in data])]
+        charts = [s.chart("", [{"name": "valor", "points": [{"x": a, "y": round(v, 2)} for a, v in values.items()]}],
+                          "bar", unit)]
+    elif panel["juntos"] or len(data) == 1:
+        charts = [s.chart("", [line(a) for a in data], "line", unit)]
     else:
-        charts = [s.chart(f"{a}: {'rendimiento %' if pct else 'cierres'}", [line(a)]) for a in data]
+        charts = [s.chart(a, [line(a)], "line", unit) for a in data]
     metrics = s.row(*[s.metric(f"{a} · {period}", f"{change[a]:+.1f}%") for a in data])
-    root = s.column(s.text(spec["titulo"], "h2"), s.card(metrics, *charts),
-                    s.text(f"Últimas {period}, precios de cierre en BCBA. Datos de IOL a través del IOL Gateway. "
+    block = s.card(s.text(panel["titulo"], "h4"), metrics, *charts)
+    return block, "; ".join(f"{a} {change[a]:+.1f}% en {period}" for a in data)
+
+
+async def custom(spec: dict[str, Any], day: dt.date, gateway: clients.Remote, user: str | None) -> dict[str, Any]:
+    s = Surface()
+    blocks, summary, cache = [], [], {}
+    for panel in spec["paneles"]:
+        if panel["tipo"] == "posiciones":
+            block, line = await _positions(s, panel, gateway, user)
+        else:
+            block, line = await _chart_panel(s, panel, day, gateway, user, cache)
+        blocks.append(block)
+        summary.append(f"{panel['titulo']}: {line}")
+    root = s.column(s.text(spec["titulo"], "h2"), *blocks,
+                    s.text("Precios de cierre en BCBA. Datos de IOL a través del IOL Gateway. "
                            "No es asesoramiento financiero (Ley 26.831 / CNV).", "caption"))
-    return {"a2ui": s.messages(root),
-            "resumen": spec["titulo"] + ": " + "; ".join(f"{a} {change[a]:+.1f}% en {period}" for a in data)}
+    return {"a2ui": s.messages(root), "resumen": spec["titulo"] + ". " + " | ".join(summary)}
 
 
 async def _history(gateway: clients.Remote, symbol: str, today: dt.date,
