@@ -636,8 +636,8 @@ def build(upstream: Upstream | None = None) -> Server[Any]:
         return types.ListResourcesResult(resources=[ui.resource(), *items])
 
     async def on_read_resource(ctx: Any, params: types.ReadResourceRequestParams) -> types.ReadResourceResult:
-        if str(params.uri) == ui.URI:
-            return ui.read()
+        if str(params.uri).startswith(ui.PREFIX):
+            return ui.read(str(params.uri))
         if not str(params.uri).startswith(IOL_UI):
             raise ValueError(f"El Gateway no expone el recurso {params.uri}")
         with state.as_user(username_of(ctx)):
